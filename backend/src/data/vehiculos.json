@@ -1,0 +1,205 @@
+[
+  {
+    "id": 1,
+    "placa": "AUZ-071",
+    "marca": "NISSAN",
+    "modelo": "VERSA",
+    "anio": 2017,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GLP"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 2,
+    "placa": "CBW-636",
+    "marca": "NISSAN",
+    "modelo": "VERSA",
+    "anio": 2023,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GNV"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 3,
+    "placa": "AZE-247",
+    "marca": "KIA",
+    "modelo": "RIO",
+    "anio": 2018,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GLP"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 4,
+    "placa": "CBW-526",
+    "marca": "NISSAN",
+    "modelo": "VERSA",
+    "anio": 2023,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GNV"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 5,
+    "placa": "BZN-303",
+    "marca": "TOYOTA",
+    "modelo": "AVANZA",
+    "anio": 2022,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GLP"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 6,
+    "placa": "BBK-904",
+    "marca": "VOLKSWAGEN",
+    "modelo": "CRAFTER",
+    "anio": 2020,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "DIESEL"
+    ],
+    "combustible": "DIESEL",
+    "activo": true
+  },
+  {
+    "id": 7,
+    "placa": "AUA-903",
+    "marca": "HYUNDAI",
+    "modelo": "H1",
+    "anio": 2018,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "DIESEL"
+    ],
+    "combustible": "DIESEL",
+    "activo": true
+  },
+  {
+    "id": 8,
+    "placa": "BJQ-848",
+    "marca": "VOLKSWAGEN",
+    "modelo": "CRAFTER",
+    "anio": 2021,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "DIESEL"
+    ],
+    "combustible": "DIESEL",
+    "activo": true
+  },
+  {
+    "id": 9,
+    "placa": "DAJ-280",
+    "marca": "TOYOTA",
+    "modelo": "HIACE",
+    "anio": 2027,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "DIESEL"
+    ],
+    "combustible": "DIESEL",
+    "activo": true
+  },
+  {
+    "id": 10,
+    "placa": "BZI-116",
+    "marca": "TOYOTA",
+    "modelo": "YARIS",
+    "anio": 2022,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GLP"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 11,
+    "placa": "BAB-567",
+    "marca": "TOYOTA",
+    "modelo": "YARIS",
+    "anio": 2017,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GLP"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 12,
+    "placa": "BBK-870",
+    "marca": "VOLKSWAGEN",
+    "modelo": "CRAFTER",
+    "anio": 2020,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "DIESEL"
+    ],
+    "combustible": "DIESEL",
+    "activo": true
+  },
+  {
+    "id": 13,
+    "placa": "ALV-195",
+    "marca": "KIA",
+    "modelo": "RIO",
+    "anio": 2015,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. PREMIUM",
+      "GNV"
+    ],
+    "combustible": "G. PREMIUM",
+    "activo": true
+  },
+  {
+    "id": 14,
+    "placa": "BSU-619",
+    "marca": "VOLKSWAGEN",
+    "modelo": "111.021",
+    "anio": 1987,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "G. REGULAR"
+    ],
+    "combustible": "G. REGULAR",
+    "activo": true
+  },
+  {
+    "id": 15,
+    "placa": "BAB-313",
+    "marca": "NISSAN",
+    "modelo": "VERSA",
+    "anio": 2018,
+    "tipo": "Vehículo",
+    "combustibles": [
+      "GNV"
+    ],
+    "combustible": "GNV",
+    "activo": true
+  }
+]

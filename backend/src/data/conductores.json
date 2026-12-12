@@ -1,0 +1,114 @@
+[
+  {
+    "id": 1,
+    "nombre": "ERICK ROMERO",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 2,
+    "nombre": "JESUS GRADOS",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 3,
+    "nombre": "MARCOS DIAZ",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 4,
+    "nombre": "ABRAHAM ESQUIVEL",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 5,
+    "nombre": "JAIME MACHADO",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 6,
+    "nombre": "MEDINA",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 7,
+    "nombre": "JORGE MARTEL",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 8,
+    "nombre": "MIGUEL VALLES",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 9,
+    "nombre": "ALAN MARTINEZ",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 10,
+    "nombre": "LUIS OBREGON",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 11,
+    "nombre": "DANYS ZAMBRANO",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 12,
+    "nombre": "JESUS DIAZ",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 13,
+    "nombre": "ANNY",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 14,
+    "nombre": "EDUARDO",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 15,
+    "nombre": "EDUARDO FLORES",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  },
+  {
+    "id": 16,
+    "nombre": "MILAGROS",
+    "documento": "",
+    "telefono": "",
+    "activo": true
+  }
+]

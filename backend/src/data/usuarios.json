@@ -1,0 +1,10 @@
+[
+  {
+    "id": 1,
+    "nombre": "Administrador",
+    "usuario": "admin",
+    "password_hash": "$2a$10$M.Q82w4bqiR2AZpoe3sKL.aGcmgwJc97.bofe9mCCQQaAbGDDtAMa",
+    "rol": "ADMIN",
+    "activo": true
+  }
+]

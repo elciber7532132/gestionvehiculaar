@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "codigo": "DIESEL",
+    "nombre": "Diesel",
+    "precio_referencia": 24.35,
+    "unidad": "GALÓN",
+    "activo": true
+  },
+  {
+    "id": 2,
+    "codigo": "G. REGULAR",
+    "nombre": "G. Regular",
+    "precio_referencia": 20.35,
+    "unidad": "GALÓN",
+    "activo": true
+  },
+  {
+    "id": 3,
+    "codigo": "G. PREMIUM",
+    "nombre": "G. Premium",
+    "precio_referencia": 21.95,
+    "unidad": "GALÓN",
+    "activo": true
+  },
+  {
+    "id": 4,
+    "codigo": "GLP",
+    "nombre": "GLP",
+    "precio_referencia": 6.35,
+    "unidad": "GALÓN",
+    "activo": true
+  },
+  {
+    "id": 5,
+    "codigo": "GNV",
+    "nombre": "GNV",
+    "precio_referencia": 1.75,
+    "unidad": "GALÓN",
+    "activo": true
+  }
+]
