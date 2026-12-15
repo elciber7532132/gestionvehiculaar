@@ -1,10 +1,17 @@
+const cors = require('cors');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const { initDatabase, flushWrites } = require('./lib/jsonStore');
 
 const app = express();
-app.use(cors());
+app.use(cors({
+    origin: [
+        'https://gestionvehiculaar-frontend-jay7.vercel.app'
+    ],
+    credentials: true
+}));
+
 app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/health', async (_, res) => {
