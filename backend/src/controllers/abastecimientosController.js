@@ -107,11 +107,19 @@ function build(reqBody, rows, id) {
   const currentId = id ? Number(id) : null;
   const sameVehicle = rows.filter(x => Number(x.vehiculo_id) === Number(b.vehiculo_id) && Number(x.id) !== currentId);
   const target = { fecha: String(b.fecha).slice(0, 10), hora: b.hora || '00:00:00', id: currentId || Number.MAX_SAFE_INTEGER };
-  const prev = ordered(sameVehicle).filter(x => stamp(x) < stamp(target)).pop() || null;
+  const chronological = ordered(sameVehicle);
+  const prev = chronological.filter(x => stamp(x) < stamp(target)).pop() || null;
+  const next = chronological.find(x => stamp(x) > stamp(target)) || null;
   const prevKm = prev ? Number(prev.km_actual) : null;
+  const nextKm = next ? Number(next.km_actual) : null;
 
+  // El odómetro debe avanzar en orden cronológico. No se alteran las lecturas
+  // originales: se valida el nuevo dato contra el registro anterior y el siguiente.
   if (prevKm !== null && km < prevKm) {
-    throw Error(`El KM actual (${km}) no puede ser menor que el KM anterior (${prevKm}).`);
+    throw Error(`El KM actual (${km}) no puede ser menor que el registro anterior (${prevKm} km del ${String(prev.fecha).slice(0, 10)}).`);
+  }
+  if (nextKm !== null && km > nextKm) {
+    throw Error(`El KM actual (${km}) no puede ser mayor que el siguiente registro (${nextKm} km del ${String(next.fecha).slice(0, 10)}). Verifica la lectura de la boleta.`);
   }
 
   const importe = Number((g * price).toFixed(2));
