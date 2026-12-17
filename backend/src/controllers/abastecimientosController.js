@@ -27,13 +27,15 @@ function recalcVehicle(rows, vehiculoId) {
     const price = Number(r.precio_galon);
 
     r.km_anterior = prev ? Number(prev.km_actual) : null;
-    r.recorrido = prev ? Math.max(0, Number((km - Number(prev.km_actual)).toFixed(2))) : 0;
+    const delta = prev ? Number((km - Number(prev.km_actual)).toFixed(2)) : 0;
+    const odometerIssue = Boolean(prev && delta < 0);
+    r.recorrido = prev ? (odometerIssue ? null : delta) : 0;
     r.dias_desde_anterior = prev ? daysBetween(String(prev.fecha).slice(0, 10), String(r.fecha).slice(0, 10)) : null;
     r.km_por_dia = prev && r.recorrido > 0 ? Number((r.recorrido / r.dias_desde_anterior).toFixed(2)) : null;
     r.consumo = r.recorrido > 0 && gal > 0 ? Number((r.recorrido / gal).toFixed(2)) : null;
     r.galones_por_km = r.recorrido > 0 && gal > 0 ? Number((gal / r.recorrido).toFixed(5)) : null;
     r.costo_km = r.recorrido > 0 && price > 0 ? Number(((gal * price) / r.recorrido).toFixed(4)) : null;
-    r.estado = r.recorrido > 0 ? 'Calculado' : 'Sin recorrido';
+    r.estado = odometerIssue ? 'Revisar kilometraje' : (r.recorrido > 0 ? 'Calculado' : 'Sin recorrido');
     prev = r;
   }
   return rows;
@@ -113,13 +115,11 @@ function build(reqBody, rows, id) {
   const prevKm = prev ? Number(prev.km_actual) : null;
   const nextKm = next ? Number(next.km_actual) : null;
 
-  // El odómetro debe avanzar en orden cronológico. No se alteran las lecturas
-  // originales: se valida el nuevo dato contra el registro anterior y el siguiente.
   if (prevKm !== null && km < prevKm) {
-    throw Error(`El KM actual (${km}) no puede ser menor que el registro anterior (${prevKm} km del ${String(prev.fecha).slice(0, 10)}).`);
+    throw Error(`El KM actual (${km}) no puede ser menor que el KM anterior (${prevKm}) del ${String(prev.fecha).slice(0, 10)}.`);
   }
   if (nextKm !== null && km > nextKm) {
-    throw Error(`El KM actual (${km}) no puede ser mayor que el siguiente registro (${nextKm} km del ${String(next.fecha).slice(0, 10)}). Verifica la lectura de la boleta.`);
+    throw Error(`El KM actual (${km}) no puede superar los ${nextKm} km del siguiente registro (${String(next.fecha).slice(0, 10)}). Revisa la fecha o el kilometraje de la boleta.`);
   }
 
   const importe = Number((g * price).toFixed(2));
