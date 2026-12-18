@@ -1,16 +1,20 @@
 {
-  "name": "funeraria-martinez-api",
-  "version": "2.2.0",
+  "name": "martinez-gestion-vehicular",
+  "version": "1.6.0",
   "private": true,
+  "description": "Gestión vehicular empresarial con autenticación y trazabilidad",
+  "main": "server.js",
   "scripts": {
-    "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dependencies": {
-    "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
     "express": "^4.21.2",
-    "jsonwebtoken": "^9.0.2",
-    "pg": "^8.16.3"
+    "pg": "^8.13.1",
+    "xlsx": "^0.18.5",
+    "web-push": "^3.6.7"
   }
 }
