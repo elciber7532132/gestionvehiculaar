@@ -1,159 +1,629 @@
-const API='https://gestionvehiculaar.onrender.com/api';let token=localStorage.getItem('fm_token')||'';let state={vehiculos:[],conductores:[],combustibles:[],abastecimientos:[],dashboard:null,charts:{}};const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])),money=n=>'S/ '+Number(n||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}),num=n=>Number(n||0).toLocaleString('es-PE',{maximumFractionDigits:2});
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2800)}
-async function api(path,opt={}){const r=await fetch(API+path,{...opt,headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,...(opt.headers||{})}});let d={};try{d=await r.json()}catch{}if(r.status===401){logout();throw Error('Sesión expirada.')}if(!r.ok)throw Error(d.message||'Error en el servidor');return d}
-function logout(){localStorage.removeItem('fm_token');localStorage.removeItem('fm_user');token='';location.reload()}
-const meta={dashboard:['Dashboard','Resumen general de kilometraje, combustible y gastos.'],abastecimientos:['Abastecimientos','Registro, consulta, importación y control de cada abastecimiento.'],vehiculos:['Vehículos','Flota y estadísticas de uso por unidad.'],conductores:['Conductores','Personal asociado a los abastecimientos.'],analisis:['Análisis','Promedios personalizados, consumo y estados por vehículo.'],kilometraje:['Historial de kilometraje','Trazabilidad cronológica del odómetro y rendimiento por vehículo.'],reportes:['Reportes','Reporte diario y mensual con gráficos y exportación.'],config:['Configuración','Combustibles y parámetros de evaluación.'],flota:['Control de Flota','Mini dashboard por vehículo, consumo, eficiencia, mantenimientos, choques y seguros.']};
-function setTitle(v){$('#title').textContent=meta[v][0];$('#subtitle').textContent=meta[v][1]}
-function shell(){$('#login').classList.add('hidden');$('#app').classList.remove('hidden');$('#userName').textContent=localStorage.getItem('fm_user')||'Administrador';document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>view(b.dataset.view));$('#logout').onclick=logout;$('#quickNew').onclick=()=>{view('abastecimientos');setTimeout(formAbastecimiento,0)};view('dashboard')}
-async function loadAll(){[state.vehiculos,state.conductores,state.combustibles,state.abastecimientos,state.dashboard]=await Promise.all([api('/vehiculos'),api('/conductores'),api('/combustibles'),api('/abastecimientos'),api('/dashboard')])}
-async function view(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));setTitle(v);try{if(v==='dashboard')await dashboard();if(v==='abastecimientos')await abastecimientos();if(v==='vehiculos')await vehiculos();if(v==='conductores')await conductores();if(v==='analisis')await analisis();if(v==='kilometraje')await kilometraje();if(v==='reportes')await reportes();if(v==='flota')await flota();if(v==='config')await config()}catch(e){$('#content').innerHTML=`<div class="panel"><b>No se pudo cargar el módulo.</b><p class="muted">${esc(e.message)}</p></div>`}}
-function destroyCharts(){Object.values(state.charts).forEach(c=>c?.destroy());state.charts={}}
-async function dashboard(){await loadAll();destroyCharts();const d=state.dashboard;$('#content').innerHTML=`<div class="cards"><div class="card stat"><small>ABASTECIMIENTOS</small><strong>${num(d.registros)}</strong><span>Registros acumulados</span></div><div class="card stat"><small>KM RECORRIDOS</small><strong>${num(d.kmRecorridos)} km</strong><span>Solo diferencias de KM</span></div><div class="card stat"><small>GALONES</small><strong>${num(d.galones)}</strong><span>Abastecidos</span></div><div class="card stat"><small>GASTO TOTAL</small><strong>${money(d.gastoTotal)}</strong><span>Suma de todos los abastecimientos registrados</span></div></div><div class="grid two"><div class="panel"><div class="panel-head"><div><h2>Recorrido mensual real</h2><span class="small-note">Suma de diferencias de KM, no del odómetro</span></div></div><div class="chart"><canvas id="monthlyKmChart"></canvas></div></div><div class="panel"><div class="panel-head"><div><h2>Galones por mes</h2><span class="small-note">Según los abastecimientos registrados</span></div></div><div class="chart"><canvas id="monthlyGalChart"></canvas></div></div></div><div class="grid two"><div class="panel"><div class="panel-head"><h2>Gasto mensual</h2><span class="small-note">Importe real de cada abastecimiento</span></div><div class="chart"><canvas id="monthlySpendChart"></canvas></div></div><div class="panel"><div class="panel-head"><h2>Recorrido por vehículo</h2><span class="small-note">Solo KM recorridos calculados</span></div><div class="chart"><canvas id="vehicleKmChart"></canvas></div></div></div><div class="grid equal"><div class="panel"><div class="panel-head"><h2>Precios de referencia</h2><span class="small-note">Editables en Configuración</span></div><table class="fuel-table"><thead><tr><th>Combustible</th><th>Unidad</th><th>Precio</th></tr></thead><tbody>${state.combustibles.map(f=>`<tr><td><b>${esc(f.nombre)}</b></td><td>${esc(f.unidad)}</td><td class="price">${money(f.precio_referencia)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">Agrega combustibles desde Configuración.</td></tr>'}</tbody></table></div><div class="panel"><div class="panel-head"><h2>Últimos abastecimientos</h2><button class="btn secondary" id="goHistory">Ver todos</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Fecha</th><th>Placa</th><th>KM recorrido</th><th>Combustible</th><th>Galones</th><th>Importe</th><th>KM/gal</th></tr></thead><tbody>${state.abastecimientos.slice(0,7).map(r=>`<tr><td>${esc(String(r.fecha).slice(0,10))}</td><td><b>${esc(r.placa)}</b></td><td>${Number(r.recorrido)>0?num(r.recorrido)+' km':'Sin base'}</td><td><span class="badge">${esc(r.combustible)}</span></td><td>${num(r.galones)}</td><td>${money(r.importe)}</td><td>${Number(r.consumo)>0?num(r.consumo):'—'}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Aún no hay abastecimientos.</td></tr>'}</tbody></table></div></div></div>`;$('#goHistory').onclick=()=>view('abastecimientos');const labels=d.monthly.map(x=>x.mes);state.charts.monthlyKm=new Chart($('#monthlyKmChart'),{type:'line',data:{labels,datasets:[{label:'KM recorridos',data:d.monthly.map(x=>Number(x.km||0)),tension:.25}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Kilómetros'}}}}});state.charts.monthlyGal=new Chart($('#monthlyGalChart'),{type:'bar',data:{labels,datasets:[{label:'Galones',data:d.monthly.map(x=>Number(x.galones||0))}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Galones'}}}}});state.charts.monthlySpend=new Chart($('#monthlySpendChart'),{type:'bar',data:{labels,datasets:[{label:'Gasto (S/)',data:d.monthly.map(x=>Number(x.gasto||0))}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Soles'}}}}});state.charts.vehicleKm=new Chart($('#vehicleKmChart'),{type:'bar',data:{labels:d.byVehicle.map(x=>x.placa),datasets:[{label:'KM recorridos',data:d.byVehicle.map(x=>Number(x.km||0))}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,title:{display:true,text:'Kilómetros'}}}}})}
-function filterRows(){const q=($('#searchAbast')?.value||'').toLowerCase(),fuel=$('#filterFuel')?.value||'',plate=$('#filterPlate')?.value||'',month=$('#filterMonth')?.value||'';return state.abastecimientos.filter(r=>(!q||JSON.stringify(r).toLowerCase().includes(q))&&(!fuel||r.combustible===fuel)&&(!plate||r.placa===plate)&&(!month||String(r.fecha||'').slice(0,7)===month))}
-async function abastecimientos(){await loadAll();$('#content').innerHTML=`<div class="panel"><div class="toolbar"><input id="searchAbast" placeholder="Buscar placa, conductor, factura, ticket..."><input id="filterMonth" type="month" aria-label="Filtrar por mes" title="Filtrar por mes"><select id="filterFuel"><option value="">Todos los combustibles</option>${state.combustibles.map(f=>`<option>${esc(f.codigo)}</option>`).join('')}</select><select id="filterPlate"><option value="">Todas las placas</option>${state.vehiculos.map(v=>`<option>${esc(v.placa)}</option>`).join('')}</select><button class="btn secondary" id="importBtn">Importar Excel</button><button class="btn secondary" id="templateBtn">Plantilla Excel</button><button class="btn secondary" id="exportBtn">Exportar Excel</button><button class="btn primary" id="newBtn">＋ Nuevo</button><input type="file" id="excelFile" accept=".xlsx,.xls,.csv" hidden></div><div id="abastTable"></div></div>`;['searchAbast','filterMonth','filterFuel','filterPlate'].forEach(id=>$('#'+id).addEventListener('input',renderAbastTable));$('#newBtn').onclick=formAbastecimiento;$('#exportBtn').onclick=exportExcel;$('#templateBtn').onclick=downloadTemplate;$('#importBtn').onclick=()=>$('#excelFile').click();$('#excelFile').onchange=e=>importExcel(e.target.files[0]);renderAbastTable()}
-function renderAbastTable(){const rows=filterRows();$('#abastTable').innerHTML=`<div class="table-wrap"><table class="table"><thead><tr><th>Fecha</th><th>Hora</th><th>Placa</th><th>Conductor</th><th>KM anterior</th><th>KM actual</th><th>Recorrido</th><th>Combustible</th><th>Galones</th><th>Precio</th><th>Importe</th><th>Consumo</th><th></th></tr></thead><tbody>${rows.length?rows.map(r=>{return `<tr><td>${esc(String(r.fecha).slice(0,10))}</td><td>${esc(r.hora||'-')}</td><td><b>${esc(r.placa)}</b></td><td>${esc(r.conductor)}</td><td>${r.km_anterior==null?'—':num(r.km_anterior)}</td><td>${num(r.km_actual)}</td><td>${num(r.recorrido)} km</td><td><span class="badge">${esc(r.combustible)}</span></td><td>${num(r.galones)}</td><td>${money(r.precio_galon)}</td><td><b>${money(r.importe)}</b></td><td>${Number(r.consumo)>0?num(r.consumo)+' km/gal':'Sin dato'}</td><td class="actions"><button class="icon-btn" data-edit="${r.id}">✎</button><button class="icon-btn danger" data-del="${r.id}">✕</button></td></tr>`}).join(''):`<tr><td colspan="13" class="empty">No hay registros con los filtros seleccionados.</td></tr>`}</tbody></table></div>`;document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>deleteRecord(b.dataset.del));document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editAbastecimiento(b.dataset.edit))}
-async function deleteRecord(id){if(!confirm('¿Eliminar este abastecimiento? También se eliminará del archivo local del sistema.'))return;try{await api('/abastecimientos/'+id,{method:'DELETE'});toast('Registro eliminado.');await abastecimientos()}catch(e){toast(e.message)}}
-async function formAbastecimiento(editId=null){await loadAll();const old=editId?state.abastecimientos.find(x=>String(x.id)===String(editId)):null;const today=new Date().toISOString().slice(0,10);$('#content').innerHTML=`<div class="panel form-panel"><div class="panel-head"><div><h2>${old?'Editar':'Nuevo'} abastecimiento</h2><p class="hint">El recorrido siempre se calcula con KM actual − KM anterior del mismo vehículo. El KM acumulado nunca se usa como recorrido.</p></div></div><form id="fuelForm" class="form"><div class="form-grid"><label>Vehículo<select name="vehiculo_id" id="fVeh" required>${state.vehiculos.map(v=>`<option value="${v.id}" ${old&&old.vehiculo_id==v.id?'selected':''}>${esc(v.placa)} · ${(v.combustibles||[v.combustible]).filter(Boolean).join(', ')||'Sin combustible'}</option>`).join('')}</select></label><label>Conductor<select name="conductor_id" required>${state.conductores.map(c=>`<option value="${c.id}" ${old&&old.conductor_id==c.id?'selected':''}>${esc(c.nombre)}</option>`).join('')}</select></label><label>Fecha<input type="date" name="fecha" id="fDate" value="${old?String(old.fecha).slice(0,10):today}" required></label><label>Hora<input type="time" name="hora" id="fTime" value="${old?.hora||''}"></label><label>KM actual<input type="number" name="km_actual" id="fKm" min="0" step="0.01" value="${old?.km_actual??''}" required></label><label>Combustible<select name="combustible" id="fFuel" required></select></label><label>Galones abastecidos<input type="number" name="galones" id="fGal" min="0.001" step="0.001" value="${old?.galones??''}" required></label><label>Precio por galón (S/)<input type="number" name="precio_galon" id="fPrice" step="0.01" value="${old?.precio_galon??''}"></label><label>N° Ticket<input name="n_ticket" value="${esc(old?.n_ticket||'')}"></label><label>N° Factura<input name="n_factura" value="${esc(old?.n_factura||'')}"></label><label>N° Boleta<input name="n_boleta" value="${esc(old?.n_boleta||'')}"></label><label>Descripción<input name="descripcion" value="${esc(old?.descripcion||'')}" placeholder="Opcional"></label></div><div class="calculated"><div class="calc-item"><small>KM anterior</small><b id="cPrev">—</b></div><div class="calc-item"><small>Recorrido del período</small><b id="cRec">—</b></div><div class="calc-item"><small>Importe</small><b id="cImp">S/ 0.00</b></div><div class="calc-item"><small>Consumo real</small><b id="cCons">—</b></div></div><div class="calculated"><div class="calc-item"><small>Galones por KM</small><b id="cGalKm">—</b></div><div class="calc-item"><small>Costo por KM</small><b id="cCostKm">—</b></div><div class="calc-item"><small>Estado</small><b id="cState">Sin recorrido</b></div><div class="calc-item"><small>Período</small><b id="cPeriod">—</b></div></div><div class="form-actions"><button type="button" class="btn secondary" id="cancelForm">Cancelar</button><button class="btn primary">${old?'Guardar cambios':'Guardar abastecimiento'}</button></div></form></div>`;function vehicle(){return state.vehiculos.find(v=>Number(v.id)===Number($('#fVeh').value))}function fillFuel(){const v=vehicle(),allowed=(v?.combustibles?.length?v.combustibles:[v?.combustible]).filter(Boolean);const list=state.combustibles.filter(f=>!allowed.length||allowed.includes(f.codigo));$('#fFuel').innerHTML=list.map(f=>`<option value="${esc(f.codigo)}" ${old?.combustible===f.codigo?'selected':''}>${esc(f.nombre)} · ${money(f.precio_referencia)}/gal</option>`).join('');if(!old||!list.some(f=>f.codigo===$('#fFuel').value))$('#fFuel').value=list[0]?.codigo||'';setPrice()}function prevRow(){const id=Number($('#fVeh').value),date=String($('#fDate').value),time=$('#fTime').value||'23:59:59';return state.abastecimientos.filter(r=>Number(r.vehiculo_id)===id&&(!old||Number(r.id)!==Number(old.id))).filter(r=>`${String(r.fecha).slice(0,10)}T${String(r.hora||'00:00:00').slice(0,8)}`<`${date}T${time}`).sort((a,b)=>`${String(a.fecha).slice(0,10)}T${String(a.hora||'00:00:00')}`.localeCompare(`${String(b.fecha).slice(0,10)}T${String(b.hora||'00:00:00')}`)).pop()||null}function preview(){const prev=prevRow(),km=Number($('#fKm').value),g=Number($('#fGal').value),price=Number($('#fPrice').value),rec=prev?Math.max(0,km-Number(prev.km_actual)):0;$('#cPrev').textContent=prev?num(prev.km_actual):'—';$('#cRec').textContent=prev&&km>=0?num(rec)+' km':'Sin recorrido';$('#cImp').textContent=money(g*price);$('#cCons').textContent=rec>0&&g>0?num(rec/g)+' km/gal':'Sin dato';$('#cGalKm').textContent=rec>0&&g>0?num(g/rec)+' gal/km':'Sin dato';$('#cCostKm').textContent=rec>0&&g>0?money((g*price)/rec):'Sin dato';$('#cState').textContent=prev?'Calculable':'Sin recorrido';$('#cPeriod').textContent=prev?`${String(prev.fecha).slice(0,10)} → ${String($('#fDate').value)}`:'Primer abastecimiento'}function setPrice(){const f=state.combustibles.find(x=>x.codigo===$('#fFuel').value);if(!old||!Number($('#fPrice').value))$('#fPrice').value=f?Number(f.precio_referencia).toFixed(2):'';preview()}$('#fVeh').onchange=()=>{fillFuel();preview()};$('#fFuel').onchange=setPrice;['fKm','fGal','fDate','fTime','fPrice'].forEach(id=>$('#'+id).oninput=preview);$('#cancelForm').onclick=()=>abastecimientos();fillFuel();preview();$('#fuelForm').onsubmit=async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.target));await api(old?'/abastecimientos/'+old.id:'/abastecimientos',{method:old?'PUT':'POST',body:JSON.stringify(body)});toast(old?'Abastecimiento actualizado.':'Abastecimiento registrado correctamente.');await abastecimientos()}catch(err){toast(err.message)}}}
-async function vehiculos(){await loadAll();const by={};state.abastecimientos.forEach(r=>{by[r.placa]=(by[r.placa]||{gal:0,gasto:0,km:0,cons:0,n:0});by[r.placa].gal+=Number(r.galones)||0;by[r.placa].gasto+=Number(r.importe)||0;by[r.placa].km+=Number(r.recorrido)||0;if(Number(r.consumo)>0){by[r.placa].cons+=Number(r.consumo);by[r.placa].n++}});$('#content').innerHTML=`<div class="panel"><div class="toolbar"><input id="vehicleSearch" placeholder="Buscar por placa, marca o modelo..."><button class="btn primary" id="addVehicle">＋ Agregar vehículo</button><span class="small-note">${state.vehiculos.length} vehículos registrados</span></div><div id="vehicleGrid" class="report-grid"></div></div>`;$('#addVehicle').onclick=()=>vehicleForm();function render(){const q=($('#vehicleSearch').value||'').toLowerCase();const rows=state.vehiculos.filter(v=>`${v.placa} ${v.marca||''} ${v.modelo||''}`.toLowerCase().includes(q));$('#vehicleGrid').innerHTML=rows.map(v=>{const x=by[v.placa]||{gal:0,gasto:0,km:0,cons:0,n:0};const fuels=(v.combustibles||[v.combustible]).filter(Boolean);return `<div class="report-card"><div class="actions"><span class="badge">${fuels.length?esc(fuels.join(' · ')):'Sin combustible'}</span><button class="icon-btn" title="Editar" data-vedit="${v.id}">✎</button><button class="icon-btn danger" title="Desactivar" data-vdel="${v.id}">✕</button></div><h3>${esc(v.placa)}</h3><p class="small-note">${esc(v.marca||'No registrado')} · ${esc(v.modelo||'No registrado')}</p><p class="small-note">Combustibles autorizados: <b>${fuels.length?esc(fuels.join(', ')):'ninguno'}</b></p><hr><b>${num(x.km)} km</b><p class="small-note">recorridos</p><b>${num(x.gal)} gal</b><p class="small-note">abastecidos</p><b>${x.n?num(x.cons/x.n):'—'} km/gal</b><p class="small-note">consumo promedio</p><b>${money(x.gasto)}</b><p class="small-note">gasto acumulado</p></div>`}).join('')||'<div class="empty">No se encontraron vehículos.</div>';document.querySelectorAll('[data-vdel]').forEach(b=>b.onclick=async()=>{if(confirm('¿Desactivar este vehículo?')){try{await api('/vehiculos/'+b.dataset.vdel,{method:'DELETE'});toast('Vehículo desactivado.');vehiculos()}catch(e){toast(e.message)}}});document.querySelectorAll('[data-vedit]').forEach(b=>b.onclick=()=>vehicleForm(b.dataset.vedit))}$('#vehicleSearch').oninput=render;render()}
-async function vehicleForm(editId=null){await loadAll();const old=editId?state.vehiculos.find(v=>String(v.id)===String(editId)):null;const selected=new Set((old?.combustibles||[old?.combustible]).filter(Boolean));$('#content').innerHTML=`<div class="panel form-panel"><div class="panel-head"><div><h2>${old?'Editar':'Agregar'} vehículo</h2><p class="hint">Un vehículo puede tener uno o varios combustibles autorizados. El abastecimiento solo permitirá los seleccionados.</p></div></div><form id="vForm" class="form"><div class="form-grid"><label>Placa<input name="placa" value="${esc(old?.placa||'')}" required></label><label>Marca<input name="marca" value="${esc(old?.marca||'')}"></label><label>Modelo<input name="modelo" value="${esc(old?.modelo||'')}"></label><label>Año<input name="anio" type="number" min="1900" max="2100" value="${old?.anio??''}"></label><label>Tipo<input name="tipo" value="${esc(old?.tipo||'Vehículo')}"></label><label>Combustibles autorizados<select id="vFuels" multiple size="5">${state.combustibles.map(f=>`<option value="${esc(f.codigo)}" ${selected.has(f.codigo)?'selected':''}>${esc(f.nombre)} · ${money(f.precio_referencia)}/gal</option>`).join('')}</select></label></div><p class="hint">En Windows: Ctrl + clic para seleccionar varios. En móvil: mantén pulsado si el navegador lo permite.</p><div class="form-actions"><button type="button" class="btn secondary" id="cancelVehicle">Cancelar</button><button class="btn primary">${old?'Guardar cambios':'Guardar vehículo'}</button></div></form></div>`;$('#cancelVehicle').onclick=()=>vehiculos();$('#vForm').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));b.combustibles=[...$('#vFuels').selectedOptions].map(o=>o.value);if(!b.combustibles.length){toast('Selecciona al menos un combustible autorizado.');return}try{await api(old?'/vehiculos/'+old.id:'/vehiculos',{method:old?'PUT':'POST',body:JSON.stringify(b)});toast(old?'Vehículo actualizado.':'Vehículo agregado con sus combustibles.');vehiculos()}catch(err){toast(err.message)}}}
-async function conductores(){await loadAll();const count={};state.abastecimientos.forEach(r=>count[r.conductor]=(count[r.conductor]||0)+1);$('#content').innerHTML=`<div class="panel"><div class="toolbar"><button class="btn primary" id="addDriver">＋ Agregar conductor</button></div><div class="report-grid">${state.conductores.map(c=>`<div class="report-card"><div class="actions"><span class="badge">Activo</span><button class="icon-btn danger" data-cdel="${c.id}">✕</button></div><h3>${esc(c.nombre)}</h3><p class="small-note">Documento: ${esc(c.documento||'No registrado')}</p><p><b>${count[c.nombre]||0}</b> abastecimientos</p></div>`).join('')||'<div class="empty">No hay conductores. Agrégalos o impórtalos.</div>'}</div></div>`;$('#addDriver').onclick=()=>driverForm();document.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=async()=>{if(confirm('¿Desactivar este conductor?')){try{await api('/conductores/'+b.dataset.cdel,{method:'DELETE'});toast('Conductor eliminado de la lista activa.');conductores()}catch(e){toast(e.message)}}})}
-async function driverForm(){$('#content').innerHTML=`<div class="panel form-panel"><h2>Agregar conductor</h2><form id="dForm" class="form"><div class="form-grid"><label>Nombre<input name="nombre" required></label><label>Documento<input name="documento"></label><label>Teléfono<input name="telefono"></label></div><div class="form-actions"><button type="button" class="btn secondary" onclick="view('conductores')">Cancelar</button><button class="btn primary">Guardar</button></div></form></div>`;$('#dForm').onsubmit=async e=>{e.preventDefault();try{await api('/conductores',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Conductor agregado.');conductores()}catch(err){toast(err.message)}}}
-async function analisis(){await loadAll();$('#content').innerHTML=`<div class="panel"><div class="panel-head"><div><h2>Análisis individual por vehículo</h2><p class="hint">Consulta los promedios de recorrido, gasto y consumo según el mes seleccionado.</p></div><div class="toolbar"><select id="analysisPlate" style="max-width:260px"><option value="">Selecciona una placa</option>${state.vehiculos.map(v=>`<option>${esc(v.placa)}</option>`).join('')}</select><label class="small-note">Mes<input id="analysisMonth" type="month"></label></div></div><div id="analysisBody" class="empty">Selecciona una placa para ver el análisis.</div></div>`;$('#analysisPlate').onchange=()=>renderAnalysis($('#analysisPlate').value);$('#analysisMonth').onchange=()=>renderAnalysis($('#analysisPlate').value)}
-function renderAnalysis(plate){const body=$('#analysisBody');if(!plate){body.className='empty';body.textContent='Selecciona una placa para ver el análisis.';return}const month=$('#analysisMonth').value,rows=state.abastecimientos.filter(r=>r.placa===plate&&(!month||String(r.fecha||'').slice(0,7)===month)).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||Number(a.id)-Number(b.id)),valid=rows.filter(r=>Number(r.recorrido)>0&&Number(r.galones)>0),validKm=valid.reduce((s,r)=>s+Number(r.recorrido),0),validGal=valid.reduce((s,r)=>s+Number(r.galones),0),avgCons=validGal?validKm/validGal:0,totalKm=rows.reduce((s,r)=>s+Number(r.recorrido||0),0),totalGal=rows.reduce((s,r)=>s+Number(r.galones||0),0),totalSpend=rows.reduce((s,r)=>s+Number(r.importe||0),0),days=new Set(rows.map(r=>String(r.fecha).slice(0,10))).size,avgSpendDay=days?totalSpend/days:0,avgGalDay=days?totalGal/days:0;const daily={};rows.forEach(r=>{const d=String(r.fecha).slice(0,10);daily[d]??={km:0,gal:0};daily[d].km+=Number(r.recorrido||0);daily[d].gal+=Number(r.galones||0)});const daysWithKm=Object.values(daily).filter(x=>x.km>0);const avgDailyKm=daysWithKm.length?daysWithKm.reduce((s,x)=>s+x.km,0)/daysWithKm.length:0;body.className='';body.innerHTML=`<div class="analysis-grid"><div class="analysis-card"><b>Promedio km/día</b><strong>${num(avgDailyKm)} km</strong></div><div class="analysis-card"><b>Promedio gasto/día</b><strong>${money(avgSpendDay)}</strong></div><div class="analysis-card"><b>Promedio galones/día</b><strong>${num(avgGalDay)} gal</strong></div><div class="analysis-card"><b>Consumo promedio</b><strong>${num(avgCons)} km/gal</strong></div><div class="analysis-card"><b>Recorrido acumulado</b><strong>${num(totalKm)} km</strong></div><div class="analysis-card"><b>Galones acumulados</b><strong>${num(totalGal)} gal</strong></div></div><div class="table-wrap" style="margin-top:18px"><table class="table"><thead><tr><th>Fecha</th><th>Recorrido</th><th>Galones</th><th>Galones por kilómetro</th><th>Gasto</th><th>Consumo</th></tr></thead><tbody>${rows.map(r=>{const km=Number(r.recorrido||0),gal=Number(r.galones||0),galKm=km>0?gal/km:0;return `<tr><td>${esc(String(r.fecha).slice(0,10))}</td><td>${num(km)} km</td><td>${num(gal)}</td><td>${km>0?num(galKm)+' gal/km':'—'}</td><td>${money(r.importe)}</td><td>${Number(r.consumo)>0?num(r.consumo)+' km/gal':'—'}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Sin registros para el mes seleccionado.</td></tr>'}</tbody></table></div>`}
-async function reportes(){await loadAll();const month=new Date().toISOString().slice(0,7);$('#content').innerHTML=`<div class="panel"><div class="toolbar"><label style="min-width:180px;flex:1">Mes<input id="reportMonth" type="month" value="${month}"></label><select id="reportPlate"><option value="">Todos los vehículos</option>${state.vehiculos.map(v=>`<option>${esc(v.placa)}</option>`).join('')} </select><button class="btn secondary" id="reportExport">Exportar reporte Excel</button></div><div id="reportBody"></div></div>`;$('#reportMonth').onchange=renderReport;$('#reportPlate').onchange=renderReport;$('#reportExport').onclick=()=>exportMonthlyReport($('#reportMonth').value,$('#reportPlate').value);renderReport()}
-function renderReport(){const m=$('#reportMonth').value,p=$('#reportPlate').value,rows=state.abastecimientos.filter(r=>String(r.fecha).slice(0,7)===m&&(!p||r.placa===p));const daily={};rows.forEach(r=>{const d=String(r.fecha).slice(0,10);daily[d]??={km:0,gal:0,gasto:0};daily[d].km+=Number(r.recorrido)||0;daily[d].gal+=Number(r.galones)||0;daily[d].gasto+=Number(r.importe)||0});const days=Object.keys(daily).sort(),totalKm=rows.reduce((s,r)=>s+Number(r.recorrido||0),0),totalGal=rows.reduce((s,r)=>s+Number(r.galones||0),0),totalSpend=rows.reduce((s,r)=>s+Number(r.importe||0),0),cons=totalGal?totalKm/totalGal:0;destroyCharts();$('#reportBody').innerHTML=`<div class="cards"><div class="card stat"><small>ABASTECIMIENTOS</small><strong>${num(rows.length)}</strong></div><div class="card stat"><small>KM RECORRIDOS</small><strong>${num(totalKm)}</strong></div><div class="card stat"><small>GALONES</small><strong>${num(totalGal)}</strong></div><div class="card stat"><small>CONSUMO REAL</small><strong>${cons?num(cons)+' km/gal':'—'}</strong></div></div><div class="grid two" style="margin-top:18px"><div class="panel"><div class="panel-head"><h2>KM recorridos por día</h2><span class="small-note">Diferencia entre odómetros</span></div><div class="chart"><canvas id="dailyKmChart"></canvas></div></div><div class="panel"><div class="panel-head"><h2>Galones por día</h2><span class="small-note">Abastecimiento registrado</span></div><div class="chart"><canvas id="dailyGalChart"></canvas></div></div></div><div class="panel" style="margin-top:18px"><div class="panel-head"><h2>Detalle diario</h2><strong>${money(totalSpend)} total</strong></div><div class="table-wrap"><table class="table"><thead><tr><th>Día</th><th>KM recorridos</th><th>Galones</th><th>Gal/km</th><th>KM/gal</th><th>Gasto</th></tr></thead><tbody>${days.map(d=>{const x=daily[d];return `<tr><td>${d}</td><td><b>${num(x.km)} km</b></td><td>${num(x.gal)}</td><td>${x.km>0?num(x.gal/x.km):'—'}</td><td>${x.gal>0?num(x.km/x.gal):'—'}</td><td>${money(x.gasto)}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">No hay datos para el período seleccionado.</td></tr>'}</tbody></table></div></div>`;state.charts.dailyKm=new Chart($('#dailyKmChart'),{type:'line',data:{labels:days,datasets:[{label:'KM recorridos',data:days.map(d=>daily[d].km),tension:.25}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Kilómetros'}}}}});state.charts.dailyGal=new Chart($('#dailyGalChart'),{type:'bar',data:{labels:days,datasets:[{label:'Galones',data:days.map(d=>daily[d].gal)}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,title:{display:true,text:'Galones'}}}}})}
-function exportMonthlyReport(m,p){const rows=state.abastecimientos.filter(r=>String(r.fecha).slice(0,7)===m&&(!p||r.placa===p));downloadXlsx(rows.map(r=>({'Fecha':String(r.fecha).slice(0,10),'Hora':r.hora||'','Placa':r.placa,'Conductor':r.conductor,'KM anterior':Number(r.km_anterior),'KM actual':Number(r.km_actual),'KM recorrido':Number(r.recorrido),'Combustible':r.combustible,'Galones':Number(r.galones),'Precio/galón':Number(r.precio_galon),'Importe':Number(r.importe),'Consumo KM/Gal':Number(r.consumo)})),'Reporte_'+m+(p?'_'+p:''))}
-async function kilometraje(){await loadAll();const plates=state.vehiculos;$('#content').innerHTML=`<div class="panel"><div class="panel-head"><div><h2>Historial de kilometraje y consumo real</h2><p class="hint">Filtra por mes y vehículo. Cada fila compara el KM actual con el KM anterior del mismo vehículo.</p></div><div class="toolbar"><select id="kmPlate" style="max-width:280px"><option value="">Todos los vehículos</option>${plates.map(v=>`<option value="${esc(v.placa)}">${esc(v.placa)}</option>`).join('')}</select><label class="small-note">Mes<input id="kmMonth" type="month"></label></div></div><div id="kmSummary"></div><div id="kmTable" class="table-wrap"></div></div>`;$('#kmPlate').onchange=render;$('#kmMonth').onchange=render;render();function render(){const plate=$('#kmPlate').value,month=$('#kmMonth').value;const rows=state.abastecimientos.filter(r=>(!plate||r.placa===plate)&&(!month||String(r.fecha||'').slice(0,7)===month)).sort((a,b)=>`${String(a.fecha).slice(0,10)}T${a.hora||''}`.localeCompare(`${String(b.fecha).slice(0,10)}T${b.hora||''}`)||Number(a.id)-Number(b.id));const totalKm=rows.reduce((s,r)=>s+Number(r.recorrido||0),0),totalGal=rows.reduce((s,r)=>s+Number(r.galones||0),0),cons=totalGal?totalKm/totalGal:0,spend=rows.reduce((s,r)=>s+Number(r.importe||0),0),costKm=totalKm?spend/totalKm:0;$('#kmSummary').innerHTML=`<div class="cards" style="margin-bottom:18px"><div class="card stat"><small>KM RECORRIDOS</small><strong>${num(totalKm)} km</strong><span>Suma de diferencias reales</span></div><div class="card stat"><small>GALONES</small><strong>${num(totalGal)}</strong><span>Abastecidos en los registros</span></div><div class="card stat"><small>CONSUMO REAL</small><strong>${cons?num(cons)+' km/gal':'—'}</strong><span>KM recorrido ÷ galones</span></div><div class="card stat"><small>GASTO POR KM</small><strong>${costKm?money(costKm):'—'}</strong><span>Importe ÷ KM recorrido</span></div></div>`;$('#kmTable').innerHTML=rows.length?`<table class="table"><thead><tr><th>Fecha</th><th>Hora</th><th>Placa</th><th>KM anterior</th><th>KM actual</th><th>Recorrido desde anterior</th><th>Días</th><th>KM/día</th><th>Galones</th><th>Gal/km</th><th>KM/gal</th><th>Costo/km</th><th>Combustible</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(String(r.fecha).slice(0,10))}</td><td>${esc(r.hora||'—')}</td><td><b>${esc(r.placa)}</b></td><td>${r.km_anterior==null?'—':num(r.km_anterior)}</td><td>${num(r.km_actual)}</td><td><b>${Number(r.recorrido)>0?num(r.recorrido)+' km':'Sin recorrido'}</b></td><td>${r.dias_desde_anterior==null?'—':num(r.dias_desde_anterior)}</td><td>${Number(r.km_por_dia)>0?num(r.km_por_dia)+' km/día':'—'}</td><td>${num(r.galones)}</td><td>${Number(r.recorrido)>0?num(Number(r.galones||0)/Number(r.recorrido)):'—'}</td><td>${Number(r.consumo)>0?num(r.consumo):'—'}</td><td>${Number(r.costo_km)>0?money(r.costo_km):'—'}</td><td><span class="badge">${esc(r.combustible)}</span></td></tr>`).join('')}</tbody></table>`:'<div class="empty">No hay registros para los filtros seleccionados.</div>'}}
-async function flota(){
-  await loadAll();
-  const d=await api('/flota/summary');
-  destroyCharts();
-  const latest=d.months[d.months.length-1]||new Date().toISOString().slice(0,7);
-  const monthOptions=(selected)=>((d.months.length?d.months:[latest]).map(m=>`<option value="${esc(m)}" ${m===selected?'selected':''}>${esc(m)}</option>`).join(''));
-  const vehicleOptions=state.vehiculos.map(v=>({id:Number(v.id),placa:String(v.placa||''),label:`${v.placa||''} · ${v.marca||''} ${v.modelo||''}`.trim()}));
-  $('#content').innerHTML=`
-    <section class="panel fleet-report-panel">
-      <div class="fleet-section-heading"><div><span class="fleet-kicker">EXPORTACIÓN PERSONALIZADA</span><h2>Reporte de control de flota</h2><p>Selecciona el período y los vehículos que deseas incluir en el informe.</p></div><div class="fleet-report-icon">⇩</div></div>
-      <div class="fleet-report-controls">
-        <label class="fleet-field">Mes del reporte<select id="fleetReportMonth">${monthOptions(latest)}</select></label>
-        <div class="fleet-field fleet-selection-field"><div class="fleet-selection-title"><span>Vehículos incluidos</span><span id="fleetSelectedCount" class="fleet-count">Toda la flota</span></div>
-          <div class="fleet-selection-tools"><input id="fleetVehicleSearch" type="search" placeholder="Buscar por placa, marca o modelo"><button type="button" class="btn secondary" id="fleetSelectAll">Seleccionar todos</button><button type="button" class="btn secondary" id="fleetClearAll">Limpiar</button></div>
-          <div id="fleetVehicleChoices" class="fleet-vehicle-choices">${vehicleOptions.map(v=>`<label class="fleet-vehicle-choice" data-search="${esc(`${v.placa} ${v.label}`.toLowerCase())}"><input type="checkbox" class="fleet-report-vehicle" value="${esc(v.placa)}"><span class="fleet-checkmark"></span><span class="fleet-vehicle-copy"><b>${esc(v.placa)}</b><small>${esc(v.label.replace(v.placa,'').replace(/^\s*·\s*/,'' )||'Vehículo registrado')}</small></span></label>`).join('')||'<div class="fleet-no-vehicles">No hay vehículos registrados.</div>'}</div>
-          <p class="fleet-selection-help">Si no marcas ningún vehículo, el reporte incluirá toda la flota.</p>
-        </div>
-        <div class="fleet-report-action"><button class="btn primary" id="fleetReport">Generar reporte Excel</button><span>Incluye resumen mensual, combustible por tipo e historial de eventos del período.</span></div>
-      </div>
-    </section>
-    <section class="panel fleet-filter-panel"><div class="fleet-section-heading compact"><div><h2>Vista del control de flota</h2><p>Filtra los indicadores y detalles del módulo por vehículo y mes.</p></div></div><div class="fleet-view-filters"><label class="fleet-field">Vehículo de consulta<select id="fleetPlate"><option value="">Todos los vehículos</option>${vehicleOptions.map(v=>`<option value="${esc(v.placa)}">${esc(v.placa)} · ${esc(v.label.replace(v.placa,'').replace(/^\s*·\s*/,''))}</option>`).join('')}</select></label><label class="fleet-field">Mes de consulta<select id="fleetMonth">${monthOptions(latest)}</select></label><button class="btn secondary" id="fleetRefresh">↻ Actualizar datos</button></div><div id="fleetBody"></div></section>
-    <div class="grid two" style="margin-top:18px"><div class="panel"><div class="panel-head"><div><h2>Registro de mantenimiento, choques y seguros</h2><span class="small-note">Lleva el historial de reparaciones y fechas importantes por vehículo.</span></div></div><form id="fleetEventForm" class="form"><div class="form-grid"><label>Vehículo<select name="vehiculo_id" required>${state.vehiculos.map(v=>`<option value="${v.id}">${esc(v.placa)} · ${esc(v.marca||'')} ${esc(v.modelo||'')}</option>`).join('')}</select></label><label>Tipo<select name="tipo"><option>MANTENIMIENTO</option><option>REPARACION</option><option>ACCIDENTE</option><option>SEGURO</option><option>OTRO</option></select></label><label>Fecha<input type="date" name="fecha" value="${new Date().toISOString().slice(0,10)}" required></label><label>Km del evento<input type="number" name="kilometraje" min="0" step="0.01"></label><label>Costo (S/)<input type="number" name="costo" min="0" step="0.01"></label><label>Vencimiento (seguro/otro)<input type="date" name="vencimiento"></label><label>Taller / proveedor<input name="taller" placeholder="Opcional"></label><label>Estado<select name="estado"><option>Pendiente</option><option>Programado</option><option>En proceso</option><option>Completado</option><option>Vigente</option><option>Vencido</option></select></label><label style="grid-column:1/-1">Descripción<input name="descripcion" placeholder="Ej. cambio de aceite, choque, renovación de SOAT/póliza..." required></label><label>Documento / póliza<input name="documento" placeholder="N° de documento, póliza, factura, etc."></label></div><div class="form-actions"><button class="btn primary">Guardar registro</button></div></form></div><div class="panel"><div class="panel-head"><div><h2>Historial de flota</h2><span class="small-note">Mantenimientos, reparaciones, accidentes y seguros.</span></div></div><div id="fleetEvents" class="table-wrap"></div></div></div>`;
+let DB={vehicles:[],maintenances:[],documents:[],observations:[],weeklyReviews:[],oilCycles:[],settings:{alertDays:30,kmWarning:500}};
+const API_BASE=(window.API_BASE_URL||'').replace(/\/$/,'');
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const fmt=n=>Number(n||0).toLocaleString('es-PE');
+const money=n=>'S/ '+Number(n||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const today=()=>new Date().toISOString().slice(0,10);
+const dateFmt=s=>s?new Date(s+'T12:00:00').toLocaleDateString('es-PE'):'—';
+const vehicle=id=>DB.vehicles.find(v=>String(v.id)===String(id));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  $('#fleetRefresh').onclick=()=>flota();
-  $('#fleetPlate').onchange=renderFleet;
-  $('#fleetMonth').onchange=renderFleet;
-  $('#fleetReport').onclick=exportFleetReport;
-  $('#fleetVehicleSearch').oninput=()=>{const q=$('#fleetVehicleSearch').value.trim().toLowerCase();document.querySelectorAll('.fleet-vehicle-choice').forEach(el=>el.hidden=!el.dataset.search.includes(q));};
-  $('#fleetSelectAll').onclick=()=>{document.querySelectorAll('.fleet-report-vehicle').forEach(c=>{if(!c.closest('.fleet-vehicle-choice').hidden)c.checked=true});updateFleetSelectionCount()};
-  $('#fleetClearAll').onclick=()=>{document.querySelectorAll('.fleet-report-vehicle').forEach(c=>c.checked=false);updateFleetSelectionCount()};
-  document.querySelectorAll('.fleet-report-vehicle').forEach(c=>c.onchange=updateFleetSelectionCount);
-  updateFleetSelectionCount();
-  $('#fleetEventForm').onsubmit=async e=>{e.preventDefault();try{await api('/flota/eventos',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Registro de flota guardado.');flota()}catch(err){toast(err.message)}};
-  renderFleet();renderEvents();
+async function api(url,opts={}){
+ const headers={
+  'Content-Type':'application/json',
+  ...(opts.headers||{})
+ };
 
-  function updateFleetSelectionCount(){const count=document.querySelectorAll('.fleet-report-vehicle:checked').length;$('#fleetSelectedCount').textContent=count?`${count} vehículo${count===1?'':'s'} seleccionado${count===1?'':'s'}`:'Toda la flota';}
+ const r=await fetch(API_BASE+'/api'+url,{
+  ...opts,
+  headers
+ });
 
-  function renderFleet(){
-    const p=$('#fleetPlate').value,m=$('#fleetMonth').value;
-    const rows=d.monthly.filter(x=>(!p||x.placa===p)&&x.mes===m);
-    const totalKm=rows.reduce((s,x)=>s+Number(x.km||0),0),totalGal=rows.reduce((s,x)=>s+Number(x.galones||0),0),totalSpend=rows.reduce((s,x)=>s+Number(x.gasto||0),0),cons=totalGal?totalKm/totalGal:0,galKm=totalKm?totalGal/totalKm:0;
-    const fuel={};rows.forEach(x=>Object.entries(x.combustibles||{}).forEach(([k,v])=>fuel[k]=(fuel[k]||0)+Number(v||0)));
-    const history=d.monthly.filter(x=>!p||x.placa===p).sort((a,b)=>a.mes.localeCompare(b.mes));
-    const rankingMonth=$('#fleetRankingMonth')?.value||m;
-    const monthRows=d.monthly.filter(x=>x.mes===rankingMonth);
-    const efficiencyRows=monthRows.filter(x=>Number(x.km)>0&&Number(x.galones)>0).sort((a,b)=>(Number(b.km)/Number(b.galones))-(Number(a.km)/Number(a.galones)));
-    const guzzlerRows=[...efficiencyRows].reverse();
-    const leastKmRows=[...monthRows].sort((a,b)=>Number(a.km||0)-Number(b.km||0));
-    const mostGallonsRows=[...monthRows].sort((a,b)=>Number(b.galones||0)-Number(a.galones||0));
-    const rankBlock=(title,subtitle,items,valueFn,emptyText)=>`<div class="fleet-rank-card"><div class="fleet-rank-heading"><div><h3>${title}</h3><span>${subtitle}</span></div><span class="fleet-rank-month">${esc(rankingMonth)}</span></div><ol class="fleet-rank-list">${items.map((x,i)=>`<li><span class="fleet-rank-position">${i+1}</span><b>${esc(x.placa)}</b><strong>${valueFn(x)}</strong></li>`).join('')||`<li class="fleet-rank-empty">${emptyText}</li>`}</ol></div>`;
-    $('#fleetBody').innerHTML=`
-      <div class="cards fleet-stat-cards"><div class="card stat"><small>KM DEL MES</small><strong>${num(totalKm)} km</strong><span>${p||'Toda la flota'} · ${m}</span></div><div class="card stat"><small>COMBUSTIBLE DEL MES</small><strong>${num(totalGal)} gal</strong><span>Separado por tipo de combustible</span></div><div class="card stat"><small>GASTO DEL MES</small><strong>${money(totalSpend)}</strong><span>Importe registrado</span></div><div class="card stat"><small>CONSUMO REAL</small><strong>${cons?num(cons)+' km/gal':'—'}</strong><span>Mayor es mejor</span></div><div class="card stat"><small>GALONES POR 1 KM</small><strong>${galKm?galKm.toFixed(4):'—'} gal/km</strong><span>Menor es mejor · ${esc(p||'Toda la flota')}</span></div></div>
-      <div class="grid two" style="margin-top:18px"><div class="panel"><div class="panel-head"><div><h2>Rendimiento mensual ${p?'· '+esc(p):'de la flota'}</h2><span class="small-note">KM recorridos y galones abastecidos</span></div></div><div class="chart"><canvas id="fleetMonthlyChart"></canvas></div></div><div class="panel"><div class="panel-head"><div><h2>Combustible utilizado</h2><span class="small-note">${esc(p||'Toda la flota')} · ${m}</span></div></div><div class="chart"><canvas id="fleetFuelChart"></canvas></div></div></div>
-      <section class="fleet-rankings-section"><div class="fleet-rankings-title"><div><h2>Rankings de vehículos</h2><p>Todos los puestos se calculan exclusivamente con los registros del mes seleccionado.</p></div><label class="fleet-field">Mes de los rankings<select id="fleetRankingMonth">${monthOptions(rankingMonth)}</select></label></div><div class="fleet-rankings-grid">${rankBlock('🏆 Más óptimo','Mayor rendimiento · km/gal',efficiencyRows,x=>`${num(Number(x.km)/Number(x.galones))} km/gal`,'Sin datos de consumo para este mes')}${rankBlock('⛽ Más tragón','Menor rendimiento · km/gal',guzzlerRows,x=>`${num(Number(x.km)/Number(x.galones))} km/gal`,'Sin datos de consumo para este mes')}${rankBlock('📉 Menor recorrido','Ordenado de menor a mayor · km',leastKmRows,x=>`${num(x.km)} km`,'Sin registros para este mes')}${rankBlock('🛢️ Más galones','Ordenado de mayor a menor · gal',mostGallonsRows,x=>`${num(x.galones)} gal`,'Sin registros para este mes')}</div></section>
-      <div class="panel fleet-detail-panel"><div class="panel-head"><div><h2>Detalle mensual</h2><span class="small-note">${p?'Vehículo seleccionado':'Todos los vehículos'} · Historial de los meses registrados</span></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Mes</th><th>Placa</th><th>KM</th><th>Galones</th><th>KM/gal</th><th>Gal/km</th><th>Gasto</th><th>Costo/km</th></tr></thead><tbody>${history.map(x=>`<tr><td>${esc(x.mes)}</td><td><b>${esc(x.placa)}</b></td><td>${num(x.km)}</td><td>${num(x.galones)}</td><td>${x.consumo?num(x.consumo):'—'}</td><td>${x.km>0&&x.galones>0?(Number(x.galones)/Number(x.km)).toFixed(4):'—'}</td><td>${money(x.gasto)}</td><td>${x.costoKm?money(x.costoKm):'—'}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">No hay datos para este vehículo.</td></tr>'}</tbody></table></div></div>
-      <div class="panel" style="margin-top:18px"><div class="panel-head"><div><h2>Combustible por tipo</h2><span class="small-note">Consumo registrado en el mes y vehículo seleccionados.</span></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Combustible</th><th>Galones</th><th>% del total</th></tr></thead><tbody>${Object.entries(fuel).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td><span class="badge">${esc(k)}</span></td><td><b>${num(v)} gal</b></td><td>${totalGal?num(v/totalGal*100)+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">No hay abastecimientos para el período.</td></tr>'}</tbody></table></div></div>`;
-    $('#fleetRankingMonth').onchange=()=>renderFleet();
-    state.charts.fleetMonthly=new Chart($('#fleetMonthlyChart'),{type:'bar',data:{labels:history.map(x=>x.mes),datasets:[{label:'KM recorridos',data:history.map(x=>Number(x.km||0))},{label:'Galones',data:history.map(x=>Number(x.galones||0))}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}});
-    state.charts.fleetFuel=new Chart($('#fleetFuelChart'),{type:'doughnut',data:{labels:Object.keys(fuel),datasets:[{label:'Galones',data:Object.values(fuel)}]},options:{responsive:true,maintainAspectRatio:false}});
-  }
+ let data={};
 
-  function exportFleetReport(){
-    try{
-      const month=$('#fleetReportMonth').value;
-      const selected=[...document.querySelectorAll('.fleet-report-vehicle:checked')].map(o=>o.value);
-      const rows=d.monthly.filter(x=>x.mes===month&&(!selected.length||selected.includes(x.placa))).sort((a,b)=>a.placa.localeCompare(b.placa));
-      if(!rows.length){toast('No hay datos para el mes y vehículos seleccionados.');return;}
+ try{
+  data=await r.json();
+ }catch{}
 
-      const totalKm=rows.reduce((s,x)=>s+Number(x.km||0),0);
-      const totalGal=rows.reduce((s,x)=>s+Number(x.galones||0),0);
-      const totalRecords=rows.reduce((s,x)=>s+Number(x.registros||0),0);
-      const fleetGalKm=totalKm>0?totalGal/totalKm:null;
-      const summary=rows.map((x,i)=>{
-        const km=Number(x.km||0),gal=Number(x.galones||0);
-        return {'N°':i+1,'Mes':x.mes,'Placa':x.placa,'Kilómetros recorridos':km,'Galones abastecidos':gal,'Promedio gal/km':km>0?gal/km:null,'Consumo km/gal':gal>0?km/gal:null,'N° de abastecimientos':Number(x.registros||0)};
-      });
-      summary.push({'N°':'','Mes':'TOTAL DEL MES','Placa':selected.length?'Vehículos seleccionados':'Toda la flota','Kilómetros recorridos':totalKm,'Galones abastecidos':totalGal,'Promedio gal/km':fleetGalKm,'Consumo km/gal':totalGal>0?totalKm/totalGal:null,'N° de abastecimientos':totalRecords});
+ if(!r.ok){
+  throw Error(data.error||'No se pudo completar la operación');
+ }
 
-      const fuels=[];
-      rows.forEach(x=>Object.entries(x.combustibles||{}).forEach(([tipo,gal])=>fuels.push({'Mes':x.mes,'Placa':x.placa,'Combustible':tipo,'Galones':Number(gal||0),'Proporción del combustible':Number(x.galones)>0?Number((Number(gal||0)/Number(x.galones)).toFixed(4)):0})));
-      const selectedIds=state.vehiculos.filter(v=>!selected.length||selected.includes(v.placa)).map(v=>Number(v.id));
-      const events=(d.events||[]).filter(x=>String(x.fecha||'').slice(0,7)===month&&selectedIds.includes(Number(x.vehiculo_id))).map(x=>({'Fecha':x.fecha,'Placa':state.vehiculos.find(v=>Number(v.id)===Number(x.vehiculo_id))?.placa||'','Tipo':x.tipo,'Descripción':x.descripcion,'Kilometraje':x.kilometraje??'','Taller/proveedor':x.taller||'','Costo (S/)':Number(x.costo||0),'Vencimiento':x.vencimiento||'','Estado':x.estado||'','Documento':x.documento||''}));
-
-      const wb=XLSX.utils.book_new();
-      const border={top:{style:'thin',color:{rgb:'D8DEE6'}},bottom:{style:'thin',color:{rgb:'D8DEE6'}},left:{style:'thin',color:{rgb:'D8DEE6'}},right:{style:'thin',color:{rgb:'D8DEE6'}}};
-      const headerStyle={font:{bold:true,color:{rgb:'FFFFFF'},sz:10},fill:{fgColor:{rgb:'263B50'}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border};
-      const titleStyle={font:{bold:true,color:{rgb:'263B50'},sz:15},alignment:{vertical:'center'}};
-      const subtitleStyle={font:{italic:true,color:{rgb:'64748B'},sz:10},alignment:{vertical:'center'}};
-      const totalStyle={font:{bold:true,color:{rgb:'263B50'}},fill:{fgColor:{rgb:'EAF0F5'}},border,alignment:{vertical:'center'}};
-      const bodyStyle={font:{color:{rgb:'263238'},sz:10},border,alignment:{vertical:'center'}};
-      const addSheet=(name,data,description,formats={})=>{
-        const keys=Object.keys(data[0]||{'Información':''});
-        const matrix=[['FUNERARIA MARTÍNEZ | CONTROL DE FLOTA'],[description+' · Mes: '+month+' · '+(selected.length?selected.join(', '):'Toda la flota')],[],keys,...(data.length?data.map(o=>keys.map(k=>o[k]??'')):[['Sin registros para los filtros seleccionados']])];
-        const ws=XLSX.utils.aoa_to_sheet(matrix);
-        const lastCol=Math.max(0,keys.length-1),headerRow=3,firstDataRow=4,lastDataRow=matrix.length-1;
-        ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:lastCol}},{s:{r:1,c:0},e:{r:1,c:lastCol}}];
-        ws['!cols']=keys.map(k=>({wch:Math.min(32,Math.max(13,k.length+3))}));
-        ws['!rows']=[{hpt:27},{hpt:21},{hpt:8},{hpt:30},...data.map(()=>({hpt:21}))];
-        ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:headerRow,c:0},e:{r:Math.max(headerRow,lastDataRow),c:lastCol}})};
-        ws['!freeze']={xSplit:0,ySplit:4,topLeftCell:'A5',activePane:'bottomLeft',state:'frozen'};
-        const titleCell=ws['A1'];if(titleCell)titleCell.s=titleStyle;
-        const subCell=ws['A2'];if(subCell)subCell.s=subtitleStyle;
-        for(let c=0;c<keys.length;c++){
-          const h=ws[XLSX.utils.encode_cell({r:headerRow,c})];if(h)h.s=headerStyle;
-        }
-        for(let r=firstDataRow;r<=lastDataRow;r++){
-          for(let c=0;c<keys.length;c++){
-            const ref=XLSX.utils.encode_cell({r,c}),cell=ws[ref];if(!cell)continue;
-            cell.s=(r===lastDataRow&&name==='Resumen mensual')?totalStyle:bodyStyle;
-            const fmt=formats[keys[c]];if(fmt&&typeof cell.v==='number')cell.z=fmt;
-          }
-        }
-        XLSX.utils.book_append_sheet(wb,ws,name);
-      };
-      addSheet('Resumen mensual',summary,'Resumen de rendimiento por vehículo',{'Kilómetros recorridos':'#,##0.00','Galones abastecidos':'#,##0.000','Promedio gal/km':'0.0000','Consumo km/gal':'#,##0.00','N° de abastecimientos':'#,##0'});
-      addSheet('Combustible por tipo',fuels,'Distribución de combustible por vehículo',{'Galones':'#,##0.000','Proporción del combustible':'0.00%'});
-      addSheet('Mantenimiento y eventos',events,'Mantenimientos y eventos registrados',{'Kilometraje':'#,##0','Costo (S/)':'"S/" #,##0.00'});
-      const vehicleLabel=selected.length?selected.join('_'):'Toda_la_flota';
-      XLSX.writeFile(wb,`Reporte_Flota_${month}_${vehicleLabel}.xlsx`);
-      toast('Reporte generado correctamente con el promedio gal/km del mes.');
-    }catch(e){toast('No se pudo generar el reporte: '+e.message)}
-  }
-
-  function renderEvents(){const vm=new Map(state.vehiculos.map(v=>[Number(v.id),v.placa]));const rows=d.events||[];$('#fleetEvents').innerHTML=rows.length?`<table class="table"><thead><tr><th>Fecha</th><th>Placa</th><th>Tipo</th><th>Descripción</th><th>Km</th><th>Costo</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.fecha)}</td><td><b>${esc(vm.get(Number(x.vehiculo_id))||'—')}</b></td><td><span class="badge">${esc(x.tipo)}</span></td><td>${esc(x.descripcion)}</td><td>${x.kilometraje?num(x.kilometraje):'—'}</td><td>${money(x.costo)}</td><td>${x.vencimiento||'—'}</td><td>${esc(x.estado||'—')}</td><td><button class="icon-btn danger" data-fedel="${x.id}">✕</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Aún no hay registros de mantenimiento, choques o seguros.</div>';document.querySelectorAll('[data-fedel]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Eliminar este registro?'))return;try{await api('/flota/eventos/'+b.dataset.fedel,{method:'DELETE'});toast('Registro eliminado.');flota()}catch(e){toast(e.message)}})}
+ return data;
 }
-async function config(){await loadAll();$('#content').innerHTML=`<div class="grid two"><div class="panel"><div class="panel-head"><div><h2>Precios de combustible</h2><span class="small-note">Valores usados automáticamente al registrar abastecimientos.</span></div><button class="btn primary" id="addFuel">＋ Agregar</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Combustible</th><th>Código</th><th>Precio/galón</th><th>Unidad</th><th>Acciones</th></tr></thead><tbody>${state.combustibles.map(f=>`<tr><td><b>${esc(f.nombre)}</b></td><td><span class="badge">${esc(f.codigo)}</span></td><td><input class="config-price" data-fuel-id="${f.id}" type="number" step="0.01" value="${Number(f.precio_referencia||0).toFixed(2)}" style="max-width:110px"></td><td>${esc(f.unidad||'GALÓN')}</td><td><button class="icon-btn danger" data-fdel="${f.id}">✕</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">No hay combustibles.</td></tr>'}</tbody></table></div></div><div class="panel"><div class="panel-head"><div><h2>Estado del sistema</h2><span class="small-note">Configuración local, sin PostgreSQL ni Firebase.</span></div></div><div class="cards"><div class="card stat"><small>COMBUSTIBLES</small><strong>${state.combustibles.length}</strong><span>Catálogo activo</span></div></div></div>`;$('#addFuel').onclick=fuelForm;document.querySelectorAll('.config-price').forEach(i=>i.onchange=async()=>{try{await api('/combustibles/'+i.dataset.fuelId,{method:'PUT',body:JSON.stringify({precio_referencia:Number(i.value)})});toast('Precio actualizado.')}catch(e){toast(e.message);config()}});document.querySelectorAll('[data-fdel]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Desactivar este combustible? Los registros existentes no se eliminarán.'))return;try{await api('/combustibles/'+b.dataset.fdel,{method:'DELETE'});toast('Combustible desactivado.');config()}catch(e){toast(e.message)}})}
-async function fuelForm(){$('#content').innerHTML=`<div class="panel form-panel"><h2>Agregar combustible</h2><form id="fueForm" class="form"><div class="form-grid"><label>Código<input name="codigo" placeholder="DIESEL" required></label><label>Nombre<input name="nombre" required></label><label>Precio de referencia<input type="number" step="0.01" name="precio_referencia" required></label><label>Unidad<input name="unidad" value="GALÓN"></label></div><div class="form-actions"><button type="button" class="btn secondary" onclick="view('config')">Cancelar</button><button class="btn primary">Guardar</button></div></form></div>`;$('#fueForm').onsubmit=async e=>{e.preventDefault();try{await api('/combustibles',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});toast('Combustible agregado.');config()}catch(err){toast(err.message)}}}
-function downloadXlsx(rows,name){const ws=XLSX.utils.json_to_sheet(rows.length?rows:[{'Sin datos':'No hay registros'}]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Reporte');XLSX.writeFile(wb,name+'.xlsx')}
-function downloadTemplate(){downloadXlsx([{'Fecha':'2026-09-15','Hora':'08:30','Placa':'ABC-123','Conductor':'NOMBRE','KM actual':1000,'Combustible':'DIESEL','Galones':10,'Precio por galón':24.55,'N° Ticket':'','N° Factura':'','N° Boleta':'','Descripción':''}],'Plantilla_Importacion_Combustible')}
-async function importExcel(file){if(!file)return;try{const data=await file.arrayBuffer(),wb=XLSX.read(data,{type:'array'}),sheet=wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(sheet,{defval:''});if(!rows.length)throw Error('El Excel está vacío.');let ok=0,fail=0,errors=[];for(const row of rows){try{const placa=String(row['Placa']||row['PLACA']||row['PLACA VEHICULO']||'').trim().toUpperCase(),conductor=String(row['Conductor']||row['CONDUCTOR']||'').trim(),comb=String(row['Combustible']||row['COMBUSTIBLE']||row['DESCRIPCION']||'').trim().toUpperCase(),kmRaw=row['KM actual']!==undefined&&row['KM actual']!==''?row['KM actual']:row['KM'],galRaw=row['Galones']!==undefined&&row['Galones']!==''?row['Galones']:row['GALONES'];if(!placa||!conductor||kmRaw===''||kmRaw===undefined||galRaw===''||galRaw===undefined)throw Error('Faltan Placa, Conductor, KM/KM actual o Galones.');let v=state.vehiculos.find(x=>x.placa===placa);if(!v){v=await api('/vehiculos',{method:'POST',body:JSON.stringify({placa,marca:'No registrado',modelo:'No registrado',tipo:'Vehículo',combustible:comb})})}let c=state.conductores.find(x=>x.nombre.toLowerCase()===conductor.toLowerCase());if(!c){c=await api('/conductores',{method:'POST',body:JSON.stringify({nombre:conductor})})}const fecha=excelDate(row['Fecha']);await api('/abastecimientos',{method:'POST',body:JSON.stringify({vehiculo_id:v.id,conductor_id:c.id,fecha,hora:String(row['Hora']||'').slice(0,8),km_actual:Number(kmRaw),combustible:comb,galones:Number(galRaw),precio_galon:Number(row['Precio por galón']||row['Precio/Galón']||row['PRECIO']||row['PRECIO/GALÓN']||0),n_ticket:String(row['N° Ticket']||row['N° TICKET']||row['N° TICKET']||''),n_factura:String(row['N° Factura']||row['N° FACTURA']||''),n_boleta:String(row['N° Boleta']||row['Nº BOLETA']||row['N° BOLETA']||''),descripcion:String(row['Descripción']||row['DESCRIPCION']||'')} )});ok++}catch(e){fail++;if(errors.length<5)errors.push(e.message)}}toast(`Importación terminada: ${ok} cargados, ${fail} con error.`);if(errors.length)alert('Algunos registros no se pudieron importar:\n\n'+errors.join('\n'));await abastecimientos()}catch(e){toast(e.message)}}
-function excelDate(v){if(typeof v==='number'){const d=XLSX.SSF.parse_date_code(v);return `${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`}const s=String(v||'').trim();if(!s)return new Date().toISOString().slice(0,10);if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);const m=s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);return m?`${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`:s.slice(0,10)}
-function exportExcel(){downloadXlsx(state.abastecimientos.map((r,i)=>({'N°':i+1,'Fecha':String(r.fecha).slice(0,10),'Hora':r.hora||'','Placa':r.placa,'Conductor':r.conductor,'KM anterior':Number(r.km_anterior),'KM actual':Number(r.km_actual),'KM recorrido':Number(r.recorrido),'Combustible':r.combustible,'Galones':Number(r.galones),'Precio por galón':Number(r.precio_galon),'Importe':Number(r.importe),'Consumo (KM/Galón)':Number(r.consumo),'N° Ticket':r.n_ticket||'','N° Factura':r.n_factura||'','N° Boleta':r.n_boleta||'','Descripción':r.descripcion||''})),'Abastecimientos_FUNERARIA_MARTINEZ')}
-$('#loginForm').onsubmit=async e=>{e.preventDefault();$('#loginMsg').textContent='';try{const r=await fetch(API+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usuario:$('#usuario').value.trim(),password:$('#password').value})});const d=await r.json();if(!r.ok)throw Error(d.message||'Usuario o contraseña incorrectos');token=d.token;localStorage.setItem('fm_token',token);localStorage.setItem('fm_user',d.user.nombre);shell()}catch(err){$('#loginMsg').textContent=err.message}};if(token)shell();
+async function downloadAuthenticated(path,filename){
+
+ const r=await fetch(API_BASE+path);
+
+ if(!r.ok){
+  let j={};
+  try{j=await r.json()}catch{}
+  throw new Error(j.error||'No se pudo descargar el archivo');
+ }
+
+ const blob=await r.blob();
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement('a');
+
+ link.href=url;
+ link.download=filename;
+
+ document.body.appendChild(link);
+ link.click();
+ link.remove();
+
+ URL.revokeObjectURL(url);
+}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
+function kmState(rem){const c=DB.settings||{};const orange=Math.max(0,Number(c.orangeMinKm??100));const yellow=Math.max(orange,Number(c.yellowMinKm??500));const green=Math.max(yellow,Number(c.greenMinKm??1500));return rem<=orange?['Cambio urgente','bad']:rem<=yellow?['Pronto cambio','orange']:rem<=green?['En vigilancia','yellow']:['No urgente','ok']}
+function oilDaysLeft(v){const cycle=activeOilCycle(v);const baseDate=cycle?.startDate||v.oilLastDate;if(!baseDate)return null;const d=new Date(baseDate+'T12:00:00');d.setMonth(d.getMonth()+Number(v.oilIntervalMonths||6));return Math.ceil((new Date(d.toDateString())-new Date(new Date().toDateString()))/86400000)}
+function oilStatus(v){return kmState(oilRemain(v))}
+function docState(date){if(!date)return ['Sin vencimiento','neutral'];const days=Math.ceil((new Date(date+'T23:59:59')-new Date())/86400000);return days<0?['Vencido','bad']:days<=30?['Por vencer','warn']:['Vigente','ok']}
+function activeOilCycle(v){return (DB.oilCycles||[]).find(c=>String(c.vehicleId)===String(v.id)&&c.status==='En curso')}
+function oilRemain(v){const c=activeOilCycle(v);const limit=c?Number(c.plannedKm):Number(v.oilNextKm||Number(v.oilLastKm||0)+Number(v.oilInterval||DB.settings?.oilIntervalKm||5000));return limit-Number(v.currentKm||0)}
+function preventiveNextDate(v){if(!v.preventiveLastDate)return null;const d=new Date(v.preventiveLastDate+'T12:00:00');const n=Math.max(1,Number(v.preventiveIntervalValue||1));const u=v.preventiveIntervalUnit||'months';if(u==='days')d.setDate(d.getDate()+n);else if(u==='weeks')d.setDate(d.getDate()+7*n);else if(u==='years')d.setFullYear(d.getFullYear()+n);else d.setMonth(d.getMonth()+n);return d}
+function preventiveStatus(v){const d=preventiveNextDate(v);if(!d)return ['Sin programar','neutral'];const days=Math.ceil((d-new Date())/86400000);return days<0?['Vencido','bad']:days<=7?['Próximo','warn']:['Al día','ok']}
+function preventiveFrequency(v){return v.preventiveIntervalValue?`${v.preventiveIntervalValue} ${({days:'día(s)',weeks:'semana(s)',months:'mes(es)',years:'año(s)'})[v.preventiveIntervalUnit||'months']}`:'—'}
+function vehicleLabel(v){return `${v.name}${v.plate?' · '+v.plate:''}`}
+function showPage(name){if(name==='history'){if($('#historyVehicleDetail'))$('#historyVehicleDetail').hidden=true;if($('#historyVehiclesView'))$('#historyVehiclesView').hidden=false;}if(name==='documents'){if($('#documentVehicleDetail'))$('#documentVehicleDetail').hidden=true;if($('#documentsVehiclesView'))$('#documentsVehiclesView').hidden=false;}$$('.page').forEach(p=>p.hidden=p.id!==`page-${name}`);$$('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===name));const titles={dashboard:'Panel general',vehicles:'Vehículos',oil:'Cambios de aceite',weekly:'Revisión semanal',documents:'Documentos y SOAT',observations:'Observaciones',history:'Historial técnico',operations:'Control operativo',settings:'Configuración'};$('#pageTitle').textContent=titles[name]||name;render();window.scrollTo(0,0)}
+function go(name){showPage(name)}
+$$('.nav').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));
+$$('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
+$('#today').textContent=new Date().toLocaleDateString('es-PE',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+$('#year').textContent=new Date().getFullYear();
+$('#exportBtn').onclick=()=>downloadAuthenticated('/api/export','respaldo-martinez.json').then(()=>toast('Respaldo descargado')).catch(e=>toast(e.message));
+function allAlerts(){
+ const a=[];
+ DB.vehicles.filter(v=>v.active).forEach(v=>{const rem=oilRemain(v),days=oilDaysLeft(v),st=oilStatus(v);if(st[1]!=='ok')a.push({level:st[1],title:`Cambio de aceite: ${vehicleLabel(v)}`,desc:rem<=0?`Excedido por ${fmt(-rem)} km`:days!==null&&days<=0?`Intervalo de tiempo vencido hace ${fmt(-days)} días`:`Faltan ${fmt(rem)} km o ${days===null?'—':fmt(days)+' días'} para el servicio`});const pd=preventiveNextDate(v),ps=preventiveStatus(v);if(pd&&ps[1]!=='ok')a.push({level:ps[1]==='bad'?'bad':'warn',title:`Chequeo preventivo: ${vehicleLabel(v)}`,desc:`${ps[0]} · fecha programada ${pd.toLocaleDateString('es-PE')}`})});
+ DB.documents.forEach(d=>{const st=docState(d.expiryDate);if(st[1]!=='ok'&&st[1]!=='neutral')a.push({level:st[1],title:`${d.type}: ${vehicleLabel(vehicle(d.vehicleId)||{name:'Vehículo'})}`,desc:st[1]==='bad'?`Venció el ${dateFmt(d.expiryDate)}`:`Vence el ${dateFmt(d.expiryDate)}`})});
+ return a;
+}
+
+let selectedObservationVehicle=null;
+function renderObservationVehicles(){
+ const cards=$('#observationVehicleCards');
+ if(cards) cards.innerHTML=DB.vehicles.filter(v=>v.active).map(v=>{
+   const list=(DB.observations||[]).filter(o=>String(o.vehicleId)===String(v.id));
+   const pending=list.filter(o=>(o.status||'Pendiente')!=='Resuelto').length;
+   const resolved=list.length-pending;
+   return `<article class="vehicle-card"><button class="vehicle-card-main" onclick="openObservationVehicle('${v.id}')"><span class="vehicle-card-icon">☷</span><span class="vehicle-card-state pill ${pending?'warn':'ok'}">${pending?'Pendientes':'Al día'}</span><h3>${esc(v.name)}</h3><p class="vehicle-plate">${esc(v.plate||'PLACA NO REGISTRADA')}</p><div class="vehicle-card-km"><small>OBSERVACIONES REGISTRADAS</small><strong>${list.length}</strong></div><div class="vehicle-card-footer"><span>${pending} pendientes · ${resolved} resueltas</span><b class="card-arrow">Ver observaciones ↗</b></div></button></article>`;
+ }).join('')||'<div class="panel empty">No hay vehículos activos registrados.</div>';
+ if(selectedObservationVehicle && $('#observationVehicleDetail') && !$('#observationVehicleDetail').hidden) openObservationVehicle(selectedObservationVehicle);
+}
+window.openObservationVehicle=function(id){
+ selectedObservationVehicle=id;
+ const v=vehicle(id); if(!v)return;
+ const list=(DB.observations||[]).filter(o=>String(o.vehicleId)===String(id)).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+ $('#observationsVehiclesView').hidden=true;
+ const d=$('#observationVehicleDetail'); d.hidden=false;
+ d.innerHTML=`<div class="record-detail-head"><div><span class="eyebrow">HISTORIAL DE OBSERVACIONES</span><h2>${esc(v.name)}</h2><p>${esc(v.plate||'Sin placa')} · ${list.length} observación(es)</p></div><div class="record-detail-actions"><button class="btn btn-primary" onclick="addVehicleObservation('${v.id}')">＋ Nueva observación</button><button class="btn btn-light" onclick="closeObservationVehicle()">← Volver a vehículos</button></div></div><div class="observation-detail-list">${list.length?list.map(o=>{const done=(o.status||'Pendiente')==='Resuelto';return `<article class="obs-card ${done?'obs-resolved':''}"><div class="obs-meta"><span>${dateFmt(o.date)}</span><span class="pill ${o.priority==='Alta'?'bad':o.priority==='Baja'?'neutral':'warn'}">Prioridad ${esc(o.priority||'Media')}</span></div><p>${esc(o.text)}</p>${o.source==='Chofer'?`<small class="obs-driver-meta">Reportado por: ${esc(o.driverName||'Chofer')}</small>`:''}<div class="obs-meta"><span class="pill ${done?'ok':'warn'}">${done?'Resuelto':'Pendiente'}</span><div class="obs-actions">${done?'<span class="resolved-label">Solucionado</span>':`<button class="btn btn-primary btn-resolve" onclick="setObservation('${o.id}','Resuelto')">✓ Marcar como resuelto</button>`}<button class="action-btn" onclick="editObservation('${o.id}')">Editar</button></div></div></article>`}).join(''):'<div class="panel empty">Este vehículo todavía no tiene observaciones. Puedes registrar la primera.</div>'}</div>`;
+};
+window.closeObservationVehicle=function(){ selectedObservationVehicle=null; $('#observationVehicleDetail').hidden=true; $('#observationsVehiclesView').hidden=false; };
+window.addVehicleObservation=function(id){openObservationModal(id);};
+function openObservationModal(vehicleId=null){
+ openModal('Nueva observación',[
+  {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true,value:vehicleId||''},
+  {name:'date',label:'Fecha',type:'date',value:today(),required:true},
+  {name:'priority',label:'Prioridad',type:'select',value:'Media',options:['Baja','Media','Alta'].map(x=>({value:x,label:x}))},
+  {name:'text',label:'Observación / incidencia',type:'textarea',full:true,required:true}
+ ],d=>api('/observations',{method:'POST',body:JSON.stringify({...d,status:'Pendiente'})}));
+}
+function renderOperations(){
+ const active=DB.vehicles.filter(v=>v.active);
+ const rows=active.map(v=>{
+  const orders=(DB.maintenances||[]).filter(m=>String(m.vehicleId)===String(v.id)&&['Pendiente','En proceso'].includes(m.status||'Realizado'));
+  const urgent=(DB.observations||[]).filter(o=>String(o.vehicleId)===String(v.id)&&(o.status||'Pendiente')!=='Resuelto'&&o.priority==='Alta');
+  const review=(DB.weeklyReviews||[]).filter(r=>String(r.vehicleId)===String(v.id)).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))[0];
+  const reasons=[]; if(orders.length) reasons.push(`${orders.length} orden(es) pendiente(s) o en proceso`); if(urgent.length) reasons.push(`${urgent.length} observación(es) de prioridad alta`); if(review?.result==='Requiere atención') reasons.push('Última inspección requiere atención');
+  const working=orders.some(m=>m.status==='En proceso'); const status=working?'En mantenimiento':(orders.length||urgent.length||review?.result==='Requiere atención'?'Requiere revisión':'Disponible');
+  return {v,review,reasons,status,tone:working?'warn':status==='Disponible'?'ok':'bad'};
+ });
+ const stats=$('#operationsStats'); if(stats) stats.innerHTML=[['Disponibles',rows.filter(x=>x.status==='Disponible').length,'Sin pendientes registrados'],['En mantenimiento',rows.filter(x=>x.status==='En mantenimiento').length,'Órdenes en proceso'],['Requieren revisión',rows.filter(x=>x.status==='Requiere revisión').length,'Pendientes o alertas altas'],['Órdenes abiertas',rows.reduce((n,x)=>n+(DB.maintenances||[]).filter(m=>String(m.vehicleId)===String(x.v.id)&&['Pendiente','En proceso'].includes(m.status||'Realizado')).length,0),'Pendientes y en proceso']].map(x=>`<div class="stat"><div class="stat-top"><span>${x[0]}</span></div><strong>${fmt(x[1])}</strong><small>${x[2]}</small></div>`).join('');
+ const table=$('#availabilityTable'); if(table) table.innerHTML=rows.map(x=>`<tr><td class="vehicle-name">${esc(x.v.name)}</td><td>${esc(x.v.plate||'—')}</td><td><span class="pill ${x.tone}">${x.status}</span></td><td>${esc(x.reasons.join(' · ')||'Sin pendientes registrados')}</td><td>${dateFmt(x.review?.date)}</td></tr>`).join('')||emptyRow(5);
+ renderExpenseAnalysis();
+}
+
+function renderExpenseAnalysis(){
+ const vehicles=$('#expenseVehicle'), types=$('#expenseType');
+ if(!vehicles||!types)return;
+ const selectedVehicle=vehicles.value, selectedType=types.value;
+ const all=(DB.maintenances||[]).filter(m=>(m.status||'Realizado')!=='Anulado');
+ const vehicleOptions=DB.vehicles.map(v=>`<option value="${esc(v.id)}">${esc(vehicleLabel(v))}</option>`).join('');
+ if(vehicles.dataset.ready!=='1'){vehicles.innerHTML='<option value="">Todos los vehículos</option>'+vehicleOptions;vehicles.dataset.ready='1';}
+ const typeNames=[...new Set(all.map(m=>String(m.type||'Sin tipo').trim()))].sort((a,b)=>a.localeCompare(b,'es'));
+ if(types.dataset.ready!=='1'){types.innerHTML='<option value="">Todos los tipos</option>'+typeNames.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');types.dataset.ready='1';}
+ if(selectedVehicle)vehicles.value=selectedVehicle;if(selectedType)types.value=selectedType;
+ const search=($('#expenseSearch')?.value||'').trim().toLocaleLowerCase('es');
+ const from=$('#expenseFrom')?.value||'',to=$('#expenseTo')?.value||'';
+ const filtered=all.filter(m=>{
+  const v=vehicle(m.vehicleId)||{name:'Vehículo',plate:''};
+  const matchText=!search||`${v.name} ${v.plate||''}`.toLocaleLowerCase('es').includes(search);
+  return matchText&&(!vehicles.value||String(m.vehicleId)===vehicles.value)&&(!types.value||String(m.type||'Sin tipo')===types.value)&&(!from||String(m.date||'')>=from)&&(!to||String(m.date||'')<=to);
+ });
+ const sum=(key)=>filtered.reduce((n,m)=>n+Number(m[key]||0),0);
+ const total=m=>Number(m.totalCost??m.cost??(Number(m.laborCost||0)+Number(m.partsCost||0)));
+ const totalCost=filtered.reduce((n,m)=>n+total(m),0);
+ const stats=$('#expenseStats'); if(stats)stats.innerHTML=[
+  ['Intervenciones',fmt(filtered.length),'Servicios no anulados'],
+  ['Mano de obra',money(sum('laborCost')),'Costo acumulado'],
+  ['Repuestos',money(sum('partsCost')),'Costo acumulado'],
+  ['Total registrado',money(totalCost),'Según filtros aplicados']
+ ].map((x,i)=>`<div class="stat expense-stat expense-stat-${i}"><div class="stat-top"><span>${x[0]}</span></div><strong>${x[1]}</strong><small>${x[2]}</small></div>`).join('');
+ const grouped=DB.vehicles.map(v=>{const list=filtered.filter(m=>String(m.vehicleId)===String(v.id));return {v,count:list.length,labor:list.reduce((n,m)=>n+Number(m.laborCost||0),0),parts:list.reduce((n,m)=>n+Number(m.partsCost||0),0),total:list.reduce((n,m)=>n+total(m),0)}}).filter(x=>x.count).sort((a,b)=>b.total-a.total);
+ const et=$('#expenseTable');if(et)et.innerHTML=grouped.map(x=>`<tr><td class="vehicle-name">${esc(vehicleLabel(x.v))}</td><td>${fmt(x.count)}</td><td>${money(x.labor)}</td><td>${money(x.parts)}</td><td><b>${money(x.total)}</b></td></tr>`).join('')||emptyRow(5,'No hay gastos que coincidan con los filtros seleccionados.');
+ const details=[...filtered].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.id||'').localeCompare(String(a.id||'')));
+ const detailTable=$('#expenseDetailTable');
+ if(detailTable)detailTable.innerHTML=details.map(m=>{const v=vehicle(m.vehicleId);const labor=Number(m.laborCost||0),parts=Number(m.partsCost||0),status=m.status||'Realizado';const amount=total(m);return `<tr><td>${dateFmt(m.date)}</td><td class="vehicle-name">${esc(v?vehicleLabel(v):'Vehículo no identificado')}</td><td><b>${esc(m.type||m.workKind||'Sin tipo')}</b></td><td class="expense-description-cell">${esc(m.description||m.parts||'Sin descripción')}</td><td>${m.km!=null?fmt(m.km)+' km':'—'}</td><td>${esc(m.provider||'—')}</td><td>${money(labor)}</td><td>${money(parts)}</td><td><b>${money(amount)}</b></td><td><span class="expense-status ${status==='Realizado'?'is-done':status==='Anulado'?'is-cancelled':'is-pending'}">${esc(status)}</span></td></tr>`}).join('')||emptyRow(10,'No hay intervenciones que coincidan con los filtros seleccionados.');
+ const detailCount=$('#expenseDetailCount');if(detailCount)detailCount.textContent=`${details.length} ${details.length===1?'registro':'registros'}`;
+ const chart=$('#expenseChart'),max=Math.max(1,...grouped.map(x=>x.total));
+ if(chart)chart.innerHTML=grouped.length?grouped.slice(0,8).map(x=>`<div class="expense-bar-row"><div class="expense-bar-label"><b>${esc(x.v.name)}</b><span>${esc(x.v.plate||'Sin placa')}</span></div><div class="expense-bar-track"><span style="width:${Math.max(x.total?2:0,x.total/max*100)}%"></span></div><strong>${money(x.total)}</strong></div>`).join(''):'<div class="empty">No hay importes para mostrar con estos filtros.</div>';
+ const period=$('#expensePeriod');if(period)period.textContent=`${filtered.length} registro(s) encontrados · ${grouped.length} vehículo(s) · ${from?dateFmt(from):'Inicio'} al ${to?dateFmt(to):'Hoy / último registro'}`;
+}
+
+
+['expenseSearch','expenseVehicle','expenseType','expenseFrom','expenseTo'].forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(id==='expenseSearch'?'input':'change',renderExpenseAnalysis);});
+$('#expenseReset')?.addEventListener('click',()=>{['expenseSearch','expenseVehicle','expenseType','expenseFrom','expenseTo'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});renderExpenseAnalysis();});
+
+function render(){
+ renderDashboardVehicleSearch();
+ const active=DB.vehicles.filter(v=>v.active), alerts=allAlerts(), expired=alerts.filter(a=>a.level==='bad').length;
+ $('#alertStrip').hidden=!alerts.length;$('#alertStrip').textContent=alerts.length?`⚠ ${alerts.length} alerta(s): ${expired} vencida(s) y ${alerts.length-expired} próxima(s). Revisa el panel de alertas.`:'';
+ $('#stats').innerHTML=[
+  ['Vehículos activos',active.length,'Unidades registradas','▣'],
+  ['Alertas pendientes',alerts.length,`${expired} requieren atención inmediata`,'⚑'],
+  ['Aceite urgente o pronto',active.filter(v=>['bad','orange'].includes(oilStatus(v)[1])).length,'Rojo y naranja en el semáforo','◉'],
+  ['Documentos por vencer',DB.documents.filter(d=>docState(d.expiryDate)[1]!=='ok').length,'SOAT y otros documentos','▤']
+ ].map(x=>`<div class="stat"><div class="stat-top"><span>${x[0]}</span><span class="stat-icon">${x[3]}</span></div><strong>${fmt(x[1])}</strong><small>${x[2]}</small></div>`).join('');
+ $('#alertsList').innerHTML=alerts.length?alerts.slice(0,7).map(a=>`<div class="alert-item"><div class="alert-symbol ${a.level==='bad'?'red':''}">${a.level==='bad'?'!':'◷'}</div><div><b>${esc(a.title)}</b><small>${esc(a.desc)}</small></div></div>`).join(''):'<div class="empty">No hay alertas pendientes. La flota está al día.</div>';
+ const ok=active.filter(v=>oilRemain(v)>Number(DB.settings?.greenMinKm??1500)).length,soon=active.length-ok;
+ $('#fleetStatus').innerHTML=`<div class="fleet-row"><span>Dentro del rango de mantenimiento</span><b>${ok}</b></div><div class="bar"><span style="width:${active.length?ok/active.length*100:0}%"></span></div><div class="fleet-row"><span>Requieren seguimiento</span><b>${soon}</b></div><div class="bar"><span style="width:${active.length?soon/active.length*100:0}%;background:#dfa13e"></span></div><div class="fleet-row"><span>Documentos vigentes</span><b>${DB.documents.filter(d=>docState(d.expiryDate)[1]==='ok').length}</b></div>`;
+ const oil=[...active].sort((a,b)=>oilRemain(a)-oilRemain(b));
+ $('#dashboardOil').innerHTML=oil.slice(0,6).map(v=>{let r=oilRemain(v),s=oilStatus(v);return `<tr><td class="vehicle-name">${esc(v.name)}</td><td>${esc(v.plate||'—')}</td><td>${fmt(v.currentKm)}</td><td>${fmt(activeOilCycle(v)?.plannedKm??v.oilNextKm??(Number(v.oilLastKm||0)+Number(v.oilInterval||5000)))}</td><td>${fmt(r)} km</td><td><span class="pill ${s[1]}">${s[0]}</span></td></tr>`}).join('')||emptyRow(6);
+ const vehicleCards=$('#vehicleCards'); if(vehicleCards) vehicleCards.innerHTML=filteredVehicles().map(v=>{const st=oilStatus(v);return `<article class="vehicle-card ${v.active?'':'is-inactive'}"><button class="vehicle-card-main" onclick="openVehicleDetail('${v.id}')"><span class="vehicle-card-icon">▣</span><span class="vehicle-card-state pill ${v.active?'ok':'neutral'}">${v.active?'Activo':'Inactivo'}</span><h3>${esc(v.name)}</h3><p class="vehicle-plate">${esc(v.plate||'PLACA NO REGISTRADA')}</p><div class="vehicle-card-km"><small>KILOMETRAJE ACTUAL</small><strong>${fmt(v.currentKm)} <small>km</small></strong></div><div class="vehicle-card-footer"><span>ACEITE</span><b class="${st[1]}">${esc(st[0])}</b><span class="card-arrow">Ver vehículo ↗</span></div></button><div class="vehicle-card-actions"><button class="action-btn" onclick="editVehicle('${v.id}')">Editar</button><button class="action-btn" onclick="toggleVehicle('${v.id}')">${v.active?'Desactivar':'Activar'}</button><button class="action-btn danger" onclick="deleteVehicle('${v.id}')">Eliminar</button></div></article>`}).join('')||'<div class="panel empty">No hay vehículos que coincidan con la búsqueda.</div>';
+ $('#oilTable').innerHTML=oil.map(v=>{let r=oilRemain(v),s=oilStatus(v);const ls=lastOilService(v),cy=activeOilCycle(v);return `<tr><td class="vehicle-name">${esc(v.name)}<span class="sub">${esc(v.plate||'Sin placa')}</span></td><td>${dateFmt(ls?.date||cy?.startDate||v.oilLastDate)}<span class="sub">${fmt(ls?.km??cy?.startKm??v.oilLastKm)} km</span></td><td>${fmt(v.currentKm)} km</td><td>${fmt(cy?.plannedKm??v.oilNextKm??(Number(v.oilLastKm||0)+Number(v.oilInterval||5000)))} km</td><td>${fmt(r)} km</td><td><span class="pill ${s[1]}">${s[0]}</span></td><td><button class="action-btn" onclick="registerOil('${v.id}')">Registrar cambio</button> <button class="action-btn" onclick="configureOilVehicle('${v.id}')">Configurar</button></td></tr>`}).join('')||emptyRow(7);
+ const cycles=(DB.oilCycles||[]).slice().sort((a,b)=>String(b.startDate||'').localeCompare(String(a.startDate||''))||Number(b.number||0)-Number(a.number||0));
+ const cycleRows=$('#oilCyclesTable'); if(cycleRows) cycleRows.innerHTML=cycles.map(c=>{const v=vehicle(c.vehicleId)||{name:'Vehículo eliminado'};const period=`${dateFmt(c.startDate)} – ${c.endDate?dateFmt(c.endDate):'en curso'}`;const dist=c.distanceKm===null||c.distanceKm===undefined?Math.max(0,Number(v.currentKm||0)-Number(c.startKm||0)):c.distanceKm;return `<tr><td><b>#${String(c.number||1).padStart(3,'0')}</b></td><td class="vehicle-name">${esc(vehicleLabel(v))}<span class="sub">${period}</span></td><td>${fmt(c.startKm)} → ${fmt(c.plannedKm)} km</td><td>${fmt(dist)} km</td><td><span class="pill ${c.status==='Cerrado'?'ok':'warn'}">${esc(c.status)}</span></td></tr>`}).join('')||emptyRow(5);
+ const cfgBody=$('#oilVehicleSettings'); if(cfgBody) cfgBody.innerHTML=DB.vehicles.map(v=>`<tr><td class="vehicle-name">${esc(vehicleLabel(v))}</td><td>${fmt(v.currentKm)} km</td><td>${fmt(v.oilLastKm)} km</td><td>${fmt(v.oilInterval||DB.settings?.oilIntervalKm||5000)} km</td><td>${fmt(activeOilCycle(v)?.plannedKm??v.oilNextKm??(Number(v.oilLastKm||0)+Number(v.oilInterval||DB.settings?.oilIntervalKm||5000)))} km</td><td><button class="action-btn" onclick="configureOilVehicle('${v.id}')">Configurar</button></td></tr>`).join('')||emptyRow(6);
+ const sf=$('#oilSettingsForm'); if(sf&&!sf.dataset.loaded){const c=DB.settings||{};sf.elements.oilIntervalKm.value=c.oilIntervalKm??5000;sf.elements.greenMinKm.value=c.greenMinKm??1500;sf.elements.yellowMinKm.value=c.yellowMinKm??500;sf.elements.orangeMinKm.value=c.orangeMinKm??100;if(sf.elements.earlyOilChangeRestartsCycle)sf.elements.earlyOilChangeRestartsCycle.checked=!!c.earlyOilChangeRestartsCycle;sf.dataset.loaded='1';}
+ const rule=$('#oilRulesNotice'); if(rule){const c=DB.settings||{};rule.textContent=`Semáforo configurable: verde más de ${fmt(c.greenMinKm??1500)} km · amarillo ${fmt(c.yellowMinKm??500)}–${fmt(c.greenMinKm??1500)} km · naranja ${fmt(c.orangeMinKm??100)}–${fmt(c.yellowMinKm??500)} km · rojo ${fmt(c.orangeMinKm??100)} km o menos. El intervalo actual es ${fmt(c.oilIntervalKm??5000)} km.`;}
+ const c=DB.settings||{};const lg=$('#legendGreen');if(lg)lg.textContent=`Más de ${fmt(c.greenMinKm??1500)} km`;const ly=$('#legendYellow');if(ly)ly.textContent=`${fmt(c.yellowMinKm??500)}–${fmt(c.greenMinKm??1500)} km`;const lo=$('#legendOrange');if(lo)lo.textContent=`${fmt(c.orangeMinKm??100)}–${fmt(c.yellowMinKm??500)} km`;const lr=$('#legendRed');if(lr)lr.textContent=`${fmt(c.orangeMinKm??100)} km o menos`;
+ const dvc=$('#documentVehicleCards'); if(dvc) dvc.innerHTML=DB.vehicles.filter(v=>v.active).map(v=>{const docs=DB.documents.filter(d=>String(d.vehicleId)===String(v.id));const expired=docs.filter(d=>docState(d.expiryDate)[1]==='bad').length;const due=docs.filter(d=>docState(d.expiryDate)[1]==='warn').length;return `<article class="vehicle-card"><button class="vehicle-card-main" onclick="openDocumentVehicle('${v.id}')"><span class="vehicle-card-icon">▤</span><span class="vehicle-card-state pill ${expired?'bad':due?'warn':'ok'}">${expired?expired+' vencido(s)':due?due+' por vencer':'Documentos'}</span><h3>${esc(v.name)}</h3><p class="vehicle-plate">${esc(v.plate||'PLACA NO REGISTRADA')}</p><div class="vehicle-card-km"><small>DOCUMENTOS REGISTRADOS</small><strong>${docs.length}</strong></div><div class="vehicle-card-footer"><span>SOAT · REVISIÓN TÉCNICA · OTROS</span><b class="card-arrow">Ver documentos ↗</b></div></button></article>`}).join('')||'<div class="panel empty">No hay vehículos activos.</div>';
+ const schedule=$('#preventiveScheduleTable'); if(schedule) schedule.innerHTML=active.map(v=>{const next=preventiveNextDate(v),st=preventiveStatus(v);return `<tr><td class="vehicle-name">${esc(vehicleLabel(v))}</td><td>${dateFmt(v.preventiveLastDate)}</td><td>${esc(preventiveFrequency(v))}</td><td>${next?next.toLocaleDateString('es-PE'):'—'}</td><td><span class="pill ${st[1]}">${st[0]}</span></td><td><button class="action-btn" onclick="configurePreventive('${v.id}')">Configurar</button></td></tr>`}).join('')||emptyRow(6);
+ const wr=DB.weeklyReviews||[];const weekStart=new Date();weekStart.setDate(weekStart.getDate()-((weekStart.getDay()+6)%7));weekStart.setHours(0,0,0,0);const weekEnd=new Date(weekStart);weekEnd.setDate(weekEnd.getDate()+7);const thisWeek=wr.filter(x=>{const d=new Date(x.date+'T12:00:00');return d>=weekStart&&d<weekEnd});
+ $('#weeklyStats').innerHTML=[['Revisiones esta semana',thisWeek.length,'Inspecciones registradas'],['Conformes',thisWeek.filter(x=>x.result==='Conforme').length,'Sin observaciones'],['Requieren atención',thisWeek.filter(x=>x.result==='Requiere atención').length,'Revisar incidencias'],['Vehículos activos',active.length,'Unidades en flota']].map(x=>`<div class="stat"><div class="stat-top"><span>${x[0]}</span></div><strong>${fmt(x[1])}</strong><small>${x[2]}</small></div>`).join('');
+ $('#weeklyTable').innerHTML=wr.map(r=>`<tr><td>${dateFmt(r.date)}</td><td class="vehicle-name">${esc(vehicleLabel(vehicle(r.vehicleId)||{name:'Eliminado'}))}</td><td>${fmt(r.km)} km</td><td>${esc(r.tires)}</td><td>${esc(r.brakes)}</td><td>${esc(r.lights)}</td><td>${esc(r.fluids)}</td><td><span class="pill ${r.result==='Conforme'?'ok':r.result==='Requiere atención'?'bad':'warn'}">${esc(r.result)}</span></td><td><button class="action-btn" onclick="editWeekly('${r.id}')">Editar</button> <button class="action-btn danger" onclick="deleteWeekly('${r.id}')">Eliminar</button></td></tr>`).join('')||emptyRow(9);
+ renderObservationVehicles();
+ renderOperations();
+
+ // Los filtros de trabajos/estados se muestran únicamente dentro del detalle de cada vehículo.
+ const historyListFilters=$('#historyVehiclesView .filters');
+ if(historyListFilters){historyListFilters.hidden=true;historyListFilters.style.display='none';}
+ const hq='';
+ const hvc=$('#historyVehicleCards'); if(hvc) hvc.innerHTML=DB.vehicles.filter(v=>v.active).map(v=>{const records=(DB.maintenances||[]).filter(m=>String(m.vehicleId)===String(v.id)&&(m.status||'Realizado')!=='Anulado');const weekly=(DB.weeklyReviews||[]).filter(r=>String(r.vehicleId)===String(v.id));const observations=(DB.observations||[]).filter(o=>String(o.vehicleId)===String(v.id));return `<article class="vehicle-card"><button class="vehicle-card-main" onclick="openHistoryVehicle('${v.id}')"><span class="vehicle-card-icon">▣</span><span class="vehicle-card-state pill ok">Activo</span><h3>${esc(v.name)}</h3><p class="vehicle-plate">${esc(v.plate||'PLACA NO REGISTRADA')}</p><div class="vehicle-card-km"><small>REGISTROS TÉCNICOS</small><strong>${records.length+weekly.length+observations.length}</strong></div><div class="vehicle-card-footer"><span>${records.length} intervenciones · ${weekly.length} revisiones</span><b class="card-arrow">Ver historial ↗</b></div></button></article>`}).join('')||'<div class="panel empty">No hay vehículos que coincidan con la búsqueda.</div>';
+ const ohv=$('#oilHistoryVehicle'); if(ohv){const old=ohv.value;ohv.innerHTML='<option value="all">Todos los vehículos</option>'+DB.vehicles.map(v=>`<option value="${esc(v.id)}">${esc(vehicleLabel(v))}</option>`).join('');ohv.value=[...ohv.options].some(o=>o.value===old)?old:'all';}
+ const osv=$('#oilHistoryVehicle')?.value||'all';
+ const osb=$('#oilServicesTable'); if(osb) osb.innerHTML=(DB.maintenances||[]).filter(m=>/aceite/i.test(m.type||'')&&(osv==='all'||String(m.vehicleId)===osv)).sort((x,y)=>String(y.date||'').localeCompare(String(x.date||''))||String(y.createdAt||'').localeCompare(String(x.createdAt||''))).map(m=>{const v=vehicle(m.vehicleId)||{name:'Vehículo eliminado'};const st=m.status||'Realizado';return `<tr><td>${dateFmt(m.date)}</td><td class="vehicle-name">${esc(vehicleLabel(v))}</td><td>${fmt(m.km)} km</td><td><span class="pill ${st==='Realizado'?'ok':st==='Anulado'?'neutral':'warn'}">${esc(st)}</span></td></tr>`}).join('')||emptyRow(4);
+ const vehicleFilter=$('#historyVehicle'); if(vehicleFilter){const old=vehicleFilter.value;vehicleFilter.innerHTML='<option value="all">Todos los vehículos</option>'+DB.vehicles.map(v=>`<option value="${esc(v.id)}">${esc(vehicleLabel(v))}</option>`).join('');vehicleFilter.value=[...vehicleFilter.options].some(o=>o.value===old)?old:'all';}
+}
+function timelineItems(vid){
+ const ok=x=>vid==='all'||String(x.vehicleId)===String(vid);const name=id=>vehicleLabel(vehicle(id)||{name:'Vehículo eliminado'});const items=[];
+ (DB.maintenances||[]).filter(ok).forEach(m=>{const oil=/aceite/i.test(m.type||'');items.push({date:m.date,sort:m.createdAt||'',vehicle:name(m.vehicleId),src:oil?'Cambio de aceite':(m.workKind||'Mantenimiento'),tone:oil?'orange':'ok',detail:`${m.type||''}${m.description?' · '+m.description:''}${m.provider?' · '+m.provider:''}${m.oilCycleAction?' · '+m.oilCycleAction:''}`,km:m.km,status:m.status||'Realizado'})});
+ (DB.weeklyReviews||[]).filter(ok).forEach(r=>items.push({date:r.date,sort:r.createdAt||'',vehicle:name(r.vehicleId),src:'Revisión semanal',tone:r.result==='Conforme'?'ok':r.result==='Requiere atención'?'bad':'warn',detail:`Resultado: ${r.result||'—'}${r.notes?' · '+r.notes:''}`,km:r.km,status:r.result}));
+ (DB.observations||[]).filter(ok).forEach(o=>items.push({date:o.date,sort:o.createdAt||'',vehicle:name(o.vehicleId),src:'Observación',tone:o.priority==='Alta'?'bad':'warn',detail:`${o.priority||''} · ${o.text||''}${o.source==='Chofer'?' · Reportado por: '+(o.driverName||'Chofer'):''}`,km:null,status:o.status}));
+ (DB.documents||[]).filter(ok).forEach(d=>items.push({date:d.issueDate||(d.createdAt||'').slice(0,10),sort:d.createdAt||'',vehicle:name(d.vehicleId),src:'Documento',tone:'neutral',detail:`${d.type||''}${d.number?' '+d.number:''} · vence ${dateFmt(d.expiryDate)}`,km:null,status:''}));
+ (DB.maintenanceAudit||[]).filter(a=>ok(a)&&(a.area==='Vehículo'||a.action==='CONFIGURACIÓN ACEITE')).forEach(a=>items.push({date:(a.at||'').slice(0,10),sort:a.at||'',vehicle:a.vehicleName||'—',src:a.area==='Vehículo'?'Vehículo':'Config. aceite',tone:'neutral',detail:`${a.action}: ${a.detail||''}`,km:null,status:''}));
+ return items.sort((x,y)=>String(y.date||'').localeCompare(String(x.date||''))||String(y.sort).localeCompare(String(x.sort)));
+}
+function lastOilService(v){return (DB.maintenances||[]).filter(m=>String(m.vehicleId)===String(v.id)&&/aceite/i.test(m.type||'')&&(m.status||'Realizado')!=='Anulado').sort((x,y)=>String(y.date||'').localeCompare(String(x.date||''))||Number(y.km||0)-Number(x.km||0))[0]}
+async function submitOil(v,d){
+ const c=activeOilCycle(v);
+ if(c){const km=Number(d.km),planned=Number(c.plannedKm),interval=Number(c.intervalKm)||Number(v.oilInterval)||5000,flag=!!DB.settings?.earlyOilChangeRestartsCycle;
+  const msg=km<planned&&!flag
+   ?`CAMBIO ANTICIPADO a ${fmt(km)} km.\n\nEl ciclo actual (${fmt(c.startKm)} → ${fmt(planned)} km) NO se reinicia: el próximo cambio sigue en ${fmt(planned)} km.\nEl cambio queda guardado en el historial de aceite.\n\n¿Registrar?`
+   :km<planned
+   ?`CAMBIO ANTICIPADO a ${fmt(km)} km.\n\nSegún tu configuración, este cambio REINICIA el contador: el próximo cambio será a ${fmt(km+interval)} km.\n\n¿Registrar?`
+   :`Este cambio (${fmt(km)} km) alcanza o supera el límite de ${fmt(planned)} km.\n\nSe cerrará el ciclo actual y el próximo cambio será a ${fmt(km+interval)} km.\n\n¿Registrar?`;
+  if(!confirm(msg))throw Error('Registro cancelado');}
+ const nextKm=Number(c?.plannedKm??v.oilNextKm??(Number(v.oilLastKm||0)+(Number(v.oilInterval)||5000)));
+ return api('/maintenances',{method:'POST',body:JSON.stringify({...d,type:'Cambio de aceite',workKind:'Mantenimiento',nextKm})});
+}
+window.openVehicleDetail=id=>{const v=vehicle(id);if(!v)return;const detail=$('#vehicleDetail');const records=(DB.maintenances||[]).filter(m=>String(m.vehicleId)===String(id)&&/aceite/i.test(m.type||'')).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));const st=oilStatus(v),cy=activeOilCycle(v);detail.innerHTML=`<div class="vehicle-detail-head"><div><span class="eyebrow">FICHA DE UNIDAD</span><h2>${esc(v.name)}</h2><p>${esc(v.plate||'Sin placa registrada')} · ${fmt(v.currentKm)} km actuales</p></div><div class="vehicle-detail-actions"><button class="btn btn-light" onclick="registerOil('${v.id}')">＋ Registrar revisión de aceite</button><button class="btn btn-light" onclick="closeVehicleDetail()">Cerrar ✕</button></div></div><div class="vehicle-detail-stats"><div><small>ESTADO DE ACEITE</small><b class="${st[1]}">${esc(st[0])}</b></div><div><small>PRÓXIMO CAMBIO</small><b>${fmt(cy?.plannedKm??v.oilNextKm??(Number(v.oilLastKm||0)+Number(v.oilInterval||DB.settings?.oilIntervalKm||5000)))} km</b></div><div><small>KILÓMETROS RESTANTES</small><b>${fmt(oilRemain(v))} km</b></div><div><small>REGISTROS</small><b>${records.length}</b></div></div><div class="vehicle-detail-history"><div class="panel-head"><div><h3>Historial de cambios de aceite</h3><p>Revisiones y servicios registrados para esta unidad.</p></div></div>${records.length?`<div class="oil-timeline">${records.map(m=>`<div class="oil-timeline-item"><span class="timeline-dot"></span><div><b>${dateFmt(m.date)}</b><p>${fmt(m.km)} km</p><small>${esc(m.status||'Realizado')} · ${esc(m.oilCycleAction||'Registro de aceite')}</small></div></div>`).join('')}</div>`:'<div class="empty">Todavía no hay cambios de aceite registrados para este vehículo.</div>'}</div>`;detail.hidden=false;detail.scrollIntoView({behavior:'smooth',block:'start'});};
+window.closeVehicleDetail=()=>{const d=$('#vehicleDetail');if(d)d.hidden=true;};
+
+function historyCategory(r){
+ const k=`${r.kind||''} ${r.workKind||''}`.toLowerCase();
+ if(k.includes('aceite')||k.includes('cambio')||k.includes('neumático')||k.includes('batería')||k.includes('filtro'))return 'Cambio';
+ if(k.includes('repar')||k.includes('correctivo'))return 'Reparación';
+ if(k.includes('revisión'))return 'Revisión';
+ if(k.includes('documento'))return 'Documento';
+ if(k.includes('observación')||k.includes('incidencia'))return 'Observación';
+ if(k.includes('preventivo')||k.includes('mantenimiento'))return 'Mantenimiento';
+ return 'Servicio';
+}
+function renderHistoryVehicleRecords(){
+ const all=window.historyVehicleRecords||[],filter=$('#historyTechnicalType')?.value||'all',q=($('#historyTechnicalSearch')?.value||'').trim().toLowerCase();
+ const filtered=all.filter(r=>(filter==='all'||historyCategory(r)===filter)&&(!q||`${r.kind} ${r.detail} ${r.status} ${r.searchText||''}`.toLowerCase().includes(q)));
+ const list=$('#historyTechnicalRecords');
+ const value=(v)=>v!==undefined&&v!==null&&String(v).trim()!==''?esc(String(v)):'—';
+ const field=(label,v)=>v!==undefined&&v!==null&&String(v).trim()!==''?`<div class="tech-field"><span>${label}</span><b>${value(v)}</b></div>`:'';
+ if(list)list.innerHTML=filtered.length?filtered.map(r=>{
+  const d=r.raw||{},isReview=r.kind==='Revisión semanal',isObs=r.kind==='Observación / incidencia';
+  const status=r.status||'Registrado',statusClass=/realizado|conforme|cerrad/i.test(status)?'is-good':/pendiente|atención/i.test(status)?'is-warn':/anulad|crític/i.test(status)?'is-bad':'';
+  const mainDetail=d.description||d.text||r.detail||'Sin descripción registrada';
+  const isDocument=r.kind==='Documento';
+  const detailFields=isDocument
+   ? field('Tipo de documento',d.type)+field('Número / referencia',d.number)+field('Fecha de emisión',d.issueDate?dateFmt(d.issueDate):null)+field('Fecha de vencimiento',d.expiryDate?dateFmt(d.expiryDate):null)+field('Estado',d.expiryDate?docState(d.expiryDate)[0]:'Sin vencimiento')+field('Aseguradora / entidad',d.insurer||d.issuer)+field('Notas',d.notes)
+   : isReview
+   ? field('Resultado',d.result||r.status)+field('Kilometraje',d.km!=null?fmt(d.km)+' km':null)+field('Observaciones',d.notes)
+   : isObs
+    ? field('Prioridad',d.priority)+field('Estado',d.status)+field('Kilometraje',d.km!=null?fmt(d.km)+' km':null)
+    : field('Tipo de servicio',d.type||r.kind)+field('Categoría de trabajo',d.workKind||r.workKind)+field('Nombre del chofer',d.driverName)+field('Kilometraje registrado',d.km!=null?fmt(d.km)+' km':null)+field('Taller / proveedor',d.provider)+field('Mecánico / técnico responsable',d.technician)+field('Costo de mano de obra',d.laborCost!==undefined&&d.laborCost!==''?'S/ '+Number(d.laborCost).toFixed(2):null)+field('Costo de repuestos',d.partsCost!==undefined&&d.partsCost!==''?'S/ '+Number(d.partsCost).toFixed(2):null)+field('Costo total',(d.totalCost??d.cost)!==undefined&&(d.totalCost??d.cost)!==''?'S/ '+Number(d.totalCost??d.cost).toFixed(2):null)+field('Repuestos utilizados',d.parts)+field('Estado del servicio',d.status||status)+field('Acción del ciclo',d.oilCycleAction)+field('Próximo servicio',d.nextKm!=null?fmt(d.nextKm)+' km':null);
+  return `<article class="tech-record-card">
+   <div class="tech-record-top"><div class="tech-record-date"><span>FECHA DE REGISTRO</span><b>${dateFmt(r.date)}</b></div><div class="tech-record-heading"><span class="tech-kind">${esc(r.kind)}</span><span class="tech-status ${statusClass}">${value(status)}</span></div></div>
+   <div class="tech-record-body"><div class="tech-description"><span class="tech-section-label">DETALLE DEL TRABAJO / REPORTE</span><p>${value(mainDetail)}</p></div>
+    <div class="tech-fields">${detailFields}</div>
+    ${d.notes&&!isReview?`<div class="tech-notes"><span>OBSERVACIONES ADICIONALES</span><p>${value(d.notes)}</p></div>`:''}
+   </div>
+  </article>`;
+ }).join(''):'<div class="empty">No hay registros que coincidan con este filtro.</div>';
+ const count=$('#historyTechnicalCount');if(count)count.textContent=`Mostrando ${filtered.length} de ${all.length} registros`;
+}
+function openHistoryVehicle(id){
+ const v=vehicle(id);if(!v)return;
+ const records=(DB.maintenances||[]).filter(m=>String(m.vehicleId)===String(id)&&(m.status||'Realizado')!=='Anulado').map(m=>({date:m.date,kind:/aceite/i.test(m.type||'')?'Cambio de aceite':(m.type||m.workKind||'Mantenimiento'),workKind:m.workKind||'',detail:[m.description,m.parts&&'Repuestos: '+m.parts,m.provider&&'Taller: '+m.provider,m.technician&&'Responsable: '+m.technician].filter(Boolean).join(' · '),km:m.km,status:m.status||'Realizado',raw:m,searchText:[m.type,m.driverName,m.laborCost,m.partsCost,m.cost,m.parts,m.provider,m.technician,m.workKind,m.oilCycleAction,m.nextKm,m.description,m.status].filter(Boolean).join(' ')}));
+ (DB.weeklyReviews||[]).filter(r=>String(r.vehicleId)===String(id)).forEach(r=>records.push({date:r.date,kind:'Revisión semanal',detail:`Resultado: ${r.result||'—'}${r.notes?' · '+r.notes:''}`,km:r.km,status:r.result||'Registrada',raw:r,searchText:r.notes||''}));
+ (DB.observations||[]).filter(o=>String(o.vehicleId)===String(id)).forEach(o=>records.push({date:o.date,kind:'Observación / incidencia',detail:o.text||'Sin detalle',km:o.km??null,status:o.status||o.priority||'Registrada',raw:o,searchText:o.priority||''}));
+ (DB.documents||[]).filter(x=>String(x.vehicleId)===String(id)).forEach(x=>records.push({date:x.issueDate||(x.createdAt||'').slice(0,10),kind:'Documento',detail:`${x.type||'Documento'}${x.number?' · '+x.number:''}${x.expiryDate?' · vence '+dateFmt(x.expiryDate):' · sin vencimiento'}`,status:x.expiryDate?docState(x.expiryDate)[0]:'Registrado',raw:x,searchText:[x.type,x.number,x.insurer,x.issuer,x.notes,x.expiryDate].filter(Boolean).join(' ')}));
+ records.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));window.historyVehicleRecords=records;
+ $('#historyVehiclesView').hidden=true;const d=$('#historyVehicleDetail');d.hidden=false;
+ const interventions=records.filter(x=>!['Revisión semanal','Observación / incidencia'].includes(x.kind)).length,reviews=records.length-interventions;
+ d.innerHTML=`<div class="record-detail-head"><div><span class="eyebrow">HISTORIAL TÉCNICO</span><h2>${esc(v.name)}</h2><p>${esc(v.plate||'Sin placa')} · ${fmt(v.currentKm)} km actuales</p></div><button class="btn btn-light" onclick="closeHistoryVehicle()">← Volver a vehículos</button></div><div class="record-summary"><div><small>INTERVENCIONES</small><b>${interventions}</b></div><div><small>REVISIONES Y OBSERVACIONES</small><b>${reviews}</b></div><div><small>ÚLTIMO REGISTRO</small><b>${records[0]?dateFmt(records[0].date):'—'}</b></div></div><section class="panel" style="margin:18px 0;padding:18px"><div class="panel-head"><div><h3>Filtrar historial</h3><p>Consulta los trabajos realizados en esta unidad por categoría o palabra clave.</p></div></div><div style="display:flex;gap:12px;flex-wrap:wrap"><div class="field" style="flex:1;min-width:210px"><label for="historyTechnicalType">Tipo de intervención</label><select id="historyTechnicalType"><option value="all">Todos los registros</option><option value="Cambio">Cambios</option><option value="Mantenimiento">Mantenimientos</option><option value="Reparación">Reparaciones</option><option value="Revisión">Revisiones</option><option value="Observación">Observaciones / incidencias</option><option value="Documento">Documentos</option><option value="Servicio">Otros servicios</option></select></div><div class="field" style="flex:1;min-width:210px"><label for="historyTechnicalSearch">Buscar en el detalle</label><input id="historyTechnicalSearch" type="search" placeholder="Ej. aceite, frenos, batería..."></div></div><small id="historyTechnicalCount" style="display:block;margin-top:10px;color:var(--muted,#64748b)"></small></section><div id="historyTechnicalRecords" class="record-list"></div>`;
+ $('#historyTechnicalType').addEventListener('change',renderHistoryVehicleRecords);$('#historyTechnicalSearch').addEventListener('input',renderHistoryVehicleRecords);renderHistoryVehicleRecords();window.scrollTo(0,0);
+}
+window.closeHistoryVehicle=()=>{$('#historyVehicleDetail').hidden=true;$('#historyVehiclesView').hidden=false;window.scrollTo(0,0)};
+window.openDocumentVehicle=id=>{const v=vehicle(id);if(!v)return;const docs=DB.documents.filter(x=>String(x.vehicleId)===String(id)).sort((a,b)=>String(a.expiryDate||'').localeCompare(String(b.expiryDate||'')));$('#documentsVehiclesView').hidden=true;const d=$('#documentVehicleDetail');d.hidden=false;d.innerHTML=`<div class="record-detail-head"><div><span class="eyebrow">DOCUMENTOS DEL VEHÍCULO</span><h2>${esc(v.name)}</h2><p>${esc(v.plate||'Sin placa registrada')}</p></div><div><button class="btn btn-primary" onclick="registerDocumentForVehicle('${v.id}')">＋ Registrar documento</button> <button class="btn btn-light" onclick="closeDocumentVehicle()">← Volver a vehículos</button></div></div><div class="record-list">${docs.length?docs.map(x=>{const st=docState(x.expiryDate);return `<article class="document-item"><div><span class="pill ${st[1]}">${st[0]}</span><h3>${esc(x.type)}</h3><p>${esc(x.number||'Sin número / referencia')}</p><small>Emisión: ${dateFmt(x.issueDate)} · ${x.expiryDate?'Vencimiento: '+dateFmt(x.expiryDate):'Documento sin vencimiento'}</small>${x.insurer?`<p>Aseguradora: ${esc(x.insurer)}</p>`:''}${x.inspectionCenter?`<p>Centro de inspección: ${esc(x.inspectionCenter)}</p>`:''}${[['Titular',x.ownerName],['Oficina registral',x.registryOffice],['Partida registral',x.registryRecord],['Placa',x.plate],['Placa anterior',x.previousPlate],['VIN',x.vin],['Chasis / serie',x.chassis],['Motor',x.engine],['Marca',x.brand],['Modelo / versión',x.model],['Año',x.year],['Combustible',x.fuel],['Categoría',x.category],['Carrocería',x.body],['Color',x.color],['Asientos',x.seats],['Pasajeros',x.passengers],['Condición',x.condition],['Entidad emisora',x.issuer],['Entidad certificadora',x.certifyingEntity],['Chip / control de carga',x.chipCode||x.controlDevice],['Cilindro / tanque',x.cylinderSerial||x.tankSerial],['Sistema de gas',x.gasSystem],['Taller de conversión',x.conversionWorkshop],['Resultado',x.result],['Modalidad',x.authorizationType],['Ámbito / ruta',x.operationArea],['Cobertura',x.coverage],['Deducible',x.deductible]].filter(p=>p[1]!==undefined&&p[1]!==null&&p[1]!=='').map(p=>`<p>${p[0]}: ${esc(p[1])}</p>`).join('')}${x.notes?`<p>${esc(x.notes)}</p>`:''}</div><div><button class="action-btn" onclick="editDocument('${x.id}')">Editar</button> <button class="action-btn danger" onclick="deleteItem('documents','${x.id}')">Eliminar</button></div></article>`}).join(''):'<div class="empty">Este vehículo todavía no tiene documentos registrados.</div>'}</div>`;window.scrollTo(0,0)};
+window.closeDocumentVehicle=()=>{$('#documentVehicleDetail').hidden=true;$('#documentsVehiclesView').hidden=false;window.scrollTo(0,0)};
+window.registerDocumentForVehicle=id=>openDocumentModal(null,id);
+function emptyRow(n,message='No hay registros para mostrar.'){return `<tr><td colspan="${n}" class="empty">${esc(message)}</td></tr>`}
+function filteredVehicles(){let q=$('#vehicleSearch')?.value.toLowerCase()||'',f=$('#vehicleFilter')?.value||'all';return DB.vehicles.filter(v=>(f==='all'||(f==='active'?v.active:!v.active))&&`${v.name} ${v.plate}`.toLowerCase().includes(q))}
+['vehicleSearch','vehicleFilter','historySearch','historyVehicle','historyKind','historyStatus','oilHistoryVehicle'].forEach(id=>$('#'+id)?.addEventListener('input',render));
+function fields(items){return items.map(f=>`<div class="field ${f.full?'full':''}"><label>${f.label}${f.required?' *':''}</label>${f.type==='select'?`<select name="${f.name}" ${f.required?'required':''}>${f.options.map(o=>`<option value="${esc(o.value)}" ${String(o.value)===String(f.value)?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`:f.type==='textarea'?`<textarea name="${f.name}" placeholder="${esc(f.placeholder||'')}">${esc(f.value??'')}</textarea>`:`<input name="${f.name}" type="${f.type||'text'}" value="${esc(f.value??'')}" placeholder="${esc(f.placeholder||'')}" ${f.required?'required':''} ${f.min!==undefined?`min="${f.min}"`:''} ${f.step?`step="${f.step}"`:''}>`}</div>`).join('')}
+function vehicleOptions(){return DB.vehicles.map(v=>({value:v.id,label:vehicleLabel(v)}))}
+function openModal(title,formFields,submit){$('#modalTitle').textContent=title;$('#modalFields').innerHTML=fields(formFields);$('#modal').hidden=false;$('#modalForm').onsubmit=async e=>{e.preventDefault();let data=Object.fromEntries(new FormData(e.target).entries());try{await submit(data);$('#modal').hidden=true;e.target.reset();await refresh();toast('Registro guardado correctamente')}catch(err){toast(err.message)}}}
+function closeModal(){$('#modal').hidden=true}
+$$('[data-close]').forEach(x=>x.addEventListener('click',closeModal));
+$('#addVehicle').onclick=()=>openModal('Registrar vehículo',[
+ {name:'name',label:'Nombre del vehículo',required:true},{name:'plate',label:'Placa'},
+ {name:'currentKm',label:'Kilometraje actual',type:'number',min:0,required:true},
+ {name:'oilLastKm',label:'Último cambio de aceite (km)',type:'number',min:0,value:0},
+ {name:'oilLastDate',label:'Fecha del último cambio de aceite',type:'date'},
+ {name:'oilInterval',label:'Intervalo de aceite (km)',type:'number',min:1,value:DB.settings?.oilIntervalKm||5000},
+ {name:'notes',label:'Notas generales',type:'textarea',full:true}
+],d=>api('/vehicles',{method:'POST',body:JSON.stringify(d)}));
+window.editVehicle=id=>{let v=vehicle(id);openModal('Actualizar datos del vehículo',[
+ {name:'name',label:'Nombre',value:v.name,required:true},{name:'plate',label:'Placa',value:v.plate},
+ {name:'currentKm',label:'Kilometraje actual',type:'number',value:v.currentKm,min:0},
+ {name:'notes',label:'Notas generales',type:'textarea',value:v.notes,full:true}
+],d=>api('/vehicles/'+id,{method:'PUT',body:JSON.stringify({...d,active:v.active})}))};
+window.configurePreventive=id=>{const v=vehicle(id);openModal('Programar chequeo preventivo · '+v.name,[
+ {name:'preventiveLastDate',label:'Fecha de última revisión',type:'date',value:v.preventiveLastDate||today(),required:true},
+ {name:'preventiveIntervalValue',label:'Frecuencia cada',type:'number',min:1,value:v.preventiveIntervalValue||1,required:true},
+ {name:'preventiveIntervalUnit',label:'Unidad de tiempo',type:'select',value:v.preventiveIntervalUnit||'months',options:[['days','Días'],['weeks','Semanas'],['months','Meses'],['years','Años']].map(([value,label])=>({value,label}))}
+],d=>api('/vehicles/'+id,{method:'PUT',body:JSON.stringify({...v,...d})}))};
+$('#configurePreventive')?.addEventListener('click',()=>{const active=DB.vehicles.filter(v=>v.active);if(!active.length)return toast('Primero registra un vehículo');openModal('Configurar chequeo preventivo',[{name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true},{name:'preventiveLastDate',label:'Fecha de última revisión',type:'date',value:today(),required:true},{name:'preventiveIntervalValue',label:'Frecuencia cada',type:'number',min:1,value:1,required:true},{name:'preventiveIntervalUnit',label:'Unidad de tiempo',type:'select',value:'months',options:[['days','Días'],['weeks','Semanas'],['months','Meses'],['years','Años']].map(([value,label])=>({value,label}))}],async d=>{const v=vehicle(d.vehicleId);await api('/vehicles/'+v.id,{method:'PUT',body:JSON.stringify({...v,preventiveLastDate:d.preventiveLastDate,preventiveIntervalValue:d.preventiveIntervalValue,preventiveIntervalUnit:d.preventiveIntervalUnit})})})});
+window.deleteVehicle=async id=>{const v=vehicle(id);if(!confirm(`¿Eliminar definitivamente ${v.name} y sus registros asociados?`))return;await api('/vehicles/'+id,{method:'DELETE'});await refresh();toast('Vehículo y registros asociados eliminados')};
+window.toggleVehicle=async id=>{let v=vehicle(id);if(!confirm(`${v.active?'¿Desactivar':'¿Activar'} ${v.name}?`))return;await api('/vehicles/'+id,{method:'PUT',body:JSON.stringify({...v,active:!v.active})});await refresh();toast('Estado actualizado')};
+window.registerOil=id=>{const v=vehicle(id);if(!v)return toast('Selecciona un vehículo registrado');openModal('Registrar revisión de aceite · '+v.name,[{name:'vehicleId',label:'Vehículo',type:'select',value:v.id,options:DB.vehicles.map(x=>({value:x.id,label:vehicleLabel(x)})),required:true},{name:'date',label:'Fecha que se revisó',type:'date',value:today(),required:true},{name:'km',label:'Kilometraje actual',type:'number',min:0,value:v.currentKm,required:true}],d=>{const selected=vehicle(d.vehicleId);if(!selected)throw Error('No se encontró el vehículo seleccionado');return submitOil(selected,{vehicleId:selected.id,date:d.date,km:d.km})})};
+$('#quickOilBtn')?.addEventListener('click',()=>{const active=DB.vehicles.filter(v=>v.active);if(!active.length)return toast('Primero registra un vehículo en el módulo Vehículos');openModal('Registrar revisión de aceite',[{name:'vehicleId',label:'Vehículo',type:'select',options:active.map(v=>({value:v.id,label:vehicleLabel(v)})),required:true},{name:'date',label:'Fecha que se revisó',type:'date',value:today(),required:true},{name:'km',label:'Kilometraje actual',type:'number',min:0,required:true}],d=>{const v=vehicle(d.vehicleId);if(!v)throw Error('No se encontró el vehículo seleccionado');return submitOil(v,{vehicleId:v.id,date:d.date,km:d.km})})});
+$('#oilReportBtn')?.addEventListener('click',()=>downloadAuthenticated('/api/export/excel','reporte-gestion-vehicular.xlsx').then(()=>toast('Reporte Excel descargado')).catch(e=>toast(e.message)));
+$('#addHistory').onclick=()=>openModal('Registrar mantenimiento',[
+ {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true},
+ {name:'type',label:'Tipo de servicio',type:'select',required:true,options:['Preventivo','Correctivo','Reparación','Neumáticos','Otro'].map(x=>({value:x,label:x}))},
+ {name:'date',label:'Fecha del servicio',type:'date',value:today(),required:true},
+ {name:'driverName',label:'Nombre del chofer'},
+ {name:'provider',label:'Taller / proveedor'},
+ {name:'technician',label:'Mecánico / técnico responsable'},
+ {name:'laborCost',label:'Costo de mano de obra (S/)',type:'number',min:0,step:'0.01'},
+ {name:'partsCost',label:'Costo de repuestos (S/)',type:'number',min:0,step:'0.01'},
+ {name:'cost',label:'Costo total (S/)',type:'number',min:0,step:'0.01'},
+ {name:'parts',label:'Repuestos utilizados'},
+ {name:'status',label:'Estado',type:'select',options:['Pendiente','En proceso','Realizado'].map(x=>({value:x,label:x}))},
+ {name:'description',label:'Detalle y observaciones',type:'textarea',full:true}
+],d=>api('/maintenances',{method:'POST',body:JSON.stringify(d)}));
+$('#dashAddMaintenance')?.addEventListener('click',()=>{go('history');$('#addHistory').click()});
+window.annulHistory=async id=>{if(!confirm('¿Anular esta intervención? El registro permanecerá en el historial.'))return;await api('/maintenances/'+id,{method:'DELETE'});await refresh();toast('Intervención anulada; se conservó en el historial')};
+$('#addDocument').onclick=()=>openDocumentModal();
+const DOCUMENT_TYPES=[
+ 'SOAT','CAT','Ficha técnica','Revisión técnica','Seguro vehicular',
+ 'Tarjeta de propiedad','Permiso de circulación','Certificado anual GNV',
+ 'Certificado anual GLP','Certificado de conformidad de conversión',
+ 'Permiso de lunas polarizadas','Otro'
+];
+function documentFormFields(type,vehicleId,existing={}){
+ const v=vehicle(vehicleId||existing.vehicleId)||{};
+ const base=[
+  {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true,value:vehicleId||existing.vehicleId},
+  {name:'type',label:'Tipo de documento',type:'select',required:true,value:type||existing.type,options:DOCUMENT_TYPES.map(x=>({value:x,label:x}))}
+ ];
+ const shared=[
+  {name:'number',label:'Número de documento / certificado / póliza',value:existing.number,required:['SOAT','CAT','Revisión técnica','Certificado anual GNV','Certificado anual GLP'].includes(type)},
+  {name:'issueDate',label:'Fecha de emisión / inspección',type:'date',value:existing.issueDate},
+  {name:'expiryDate',label:'Fecha de vencimiento',type:'date',value:existing.expiryDate,required:['SOAT','CAT','Revisión técnica','Seguro vehicular','Permiso de circulación','Certificado anual GNV','Certificado anual GLP','Permiso de lunas polarizadas'].includes(type)}
+ ];
+ const detail={
+  'SOAT':[
+   {name:'insurer',label:'Compañía aseguradora',value:existing.insurer,required:true},
+   {name:'coverage',label:'Cobertura / plan',value:existing.coverage}
+  ],
+  'CAT':[
+   {name:'issuer',label:'Entidad emisora del CAT',value:existing.issuer,required:true},
+   {name:'coverage',label:'Cobertura / ámbito',value:existing.coverage}
+  ],
+  'Ficha técnica':[
+   {name:'vin',label:'Número VIN',value:existing.vin||v.vin},
+   {name:'chassis',label:'Número de chasis / serie',value:existing.chassis||v.chassis},
+   {name:'engine',label:'Número de motor',value:existing.engine||v.engine},
+   {name:'brand',label:'Marca',value:existing.brand||v.brand},
+   {name:'model',label:'Modelo / versión',value:existing.model||v.model},
+   {name:'year',label:'Año de fabricación / modelo',type:'number',value:existing.year||v.year},
+   {name:'fuel',label:'Combustible',value:existing.fuel||v.fuel},
+   {name:'category',label:'Categoría vehicular',value:existing.category||v.category},
+   {name:'body',label:'Carrocería',value:existing.body||v.body},
+   {name:'color',label:'Color',value:existing.color||v.color},
+   {name:'seats',label:'Número de asientos',type:'number',value:existing.seats||v.seats},
+   {name:'axles',label:'Número de ejes',type:'number',value:existing.axles||v.axles}
+  ],
+  'Revisión técnica':[
+   {name:'inspectionCenter',label:'Centro de inspección técnica (CITV)',value:existing.inspectionCenter,required:true},
+   {name:'result',label:'Resultado de inspección',type:'select',value:existing.result||'Aprobado',options:['Aprobado','Observado','Desaprobado'].map(x=>({value:x,label:x}))},
+   {name:'inspectionReport',label:'Número de informe (si corresponde)',value:existing.inspectionReport}
+  ],
+  'Seguro vehicular':[
+   {name:'insurer',label:'Compañía aseguradora',value:existing.insurer},
+   {name:'coverage',label:'Cobertura contratada',value:existing.coverage},
+   {name:'deductible',label:'Deducible',value:existing.deductible}
+  ],
+  'Tarjeta de propiedad':[
+   {name:'ownerName',label:'Titular / propietario registral',value:existing.ownerName},
+   {name:'registryOffice',label:'Oficina / zona registral',value:existing.registryOffice},
+   {name:'registryRecord',label:'Número de partida registral',value:existing.registryRecord},
+   {name:'plate',label:'Placa actual',value:existing.plate||v.plate},
+   {name:'previousPlate',label:'Placa anterior (si corresponde)',value:existing.previousPlate},
+   {name:'vin',label:'Número VIN',value:existing.vin||v.vin},
+   {name:'chassis',label:'Número de serie / chasis',value:existing.chassis||v.chassis},
+   {name:'engine',label:'Número de motor',value:existing.engine||v.engine},
+   {name:'brand',label:'Marca',value:existing.brand||v.brand},
+   {name:'model',label:'Modelo / versión',value:existing.model||v.model},
+   {name:'year',label:'Año de fabricación / modelo',type:'number',value:existing.year||v.year},
+   {name:'fuel',label:'Combustible',value:existing.fuel||v.fuel},
+   {name:'category',label:'Categoría / clase',value:existing.category||v.category},
+   {name:'body',label:'Carrocería',value:existing.body||v.body},
+   {name:'color',label:'Color',value:existing.color||v.color},
+   {name:'seats',label:'Número de asientos',type:'number',value:existing.seats||v.seats},
+   {name:'passengers',label:'Número de pasajeros',type:'number',value:existing.passengers||v.passengers},
+   {name:'condition',label:'Condición del vehículo',type:'select',value:existing.condition||'',options:['','Original','Reacondicionado','Reparado'].map(x=>({value:x,label:x||'Seleccionar'}))}
+  ],
+  'Permiso de circulación':[
+   {name:'issuer',label:'Entidad emisora',value:existing.issuer},
+   {name:'authorizationType',label:'Tipo de autorización / modalidad',value:existing.authorizationType},
+   {name:'operationArea',label:'Ámbito o ruta autorizada',value:existing.operationArea},
+   {name:'serviceNumber',label:'Número de habilitación / tarjeta de circulación',value:existing.serviceNumber}
+  ],
+  'Certificado anual GNV':[
+   {name:'certifyingEntity',label:'Entidad certificadora autorizada',value:existing.certifyingEntity,required:true},
+   {name:'gasSystem',label:'Sistema de conbustible',type:'select',value:'GNV',options:[{value:'GNV',label:'GNV'}]},
+   {name:'chipCode',label:'Código de chip de control de carga',value:existing.chipCode},
+   {name:'cylinderSerial',label:'Número de serie del cilindro',value:existing.cylinderSerial},
+   {name:'conversionDate',label:'Fecha de conversión / instalación',type:'date',value:existing.conversionDate}
+  ],
+  'Certificado anual GLP':[
+   {name:'certifyingEntity',label:'Entidad certificadora autorizada',value:existing.certifyingEntity,required:true},
+   {name:'gasSystem',label:'Sistema de combustible',type:'select',value:'GLP',options:[{value:'GLP',label:'GLP'}]},
+   {name:'controlDevice',label:'Código del dispositivo de control de carga',value:existing.controlDevice},
+   {name:'tankSerial',label:'Número de serie del tanque',value:existing.tankSerial},
+   {name:'conversionDate',label:'Fecha de conversión / instalación',type:'date',value:existing.conversionDate}
+  ],
+  'Certificado de conformidad de conversión':[
+   {name:'gasSystem',label:'Sistema de conversión',type:'select',value:existing.gasSystem||'GNV',options:['GNV','GLP'].map(x=>({value:x,label:x}))},
+   {name:'certifyingEntity',label:'Entidad certificadora',value:existing.certifyingEntity},
+   {name:'conversionWorkshop',label:'Taller de conversión autorizado',value:existing.conversionWorkshop},
+   {name:'conversionDate',label:'Fecha de conversión',type:'date',value:existing.conversionDate}
+  ],
+  'Permiso de lunas polarizadas':[
+   {name:'issuer',label:'Entidad emisora',value:existing.issuer},
+   {name:'authorizationCode',label:'Código / número de autorización',value:existing.authorizationCode},
+   {name:'vehicleUse',label:'Uso / condición autorizada',value:existing.vehicleUse}
+  ],
+  'Otro':[
+   {name:'issuer',label:'Entidad emisora',value:existing.issuer},
+   {name:'reference',label:'Referencia adicional',value:existing.reference}
+  ]
+ };
+ return [...base,...shared,...(detail[type]||detail['Otro']),{name:'notes',label:'Observaciones',type:'textarea',full:true,value:existing.notes}];
+}
+function openDocumentModal(existing=null,vehicleId=null){
+ const type=existing?.type||'SOAT';openModal(existing?'Editar documento':'Registrar documento',documentFormFields(type,vehicleId,existing||{}),data=>api('/documents'+(existing?'/'+existing.id:''),{method:existing?'PUT':'POST',body:JSON.stringify(data)}));
+ const bindType=()=>{const sel=$('#modalFields select[name="type"]');if(!sel)return;sel.addEventListener('change',()=>{const values=Object.fromEntries(new FormData($('#modalForm')).entries());const selected=sel.value;$('#modalFields').innerHTML=fields(documentFormFields(selected,values.vehicleId,values));bindType();});};bindType();
+}
+$('#addObservation').onclick=()=>openObservationModal();
+window.configureOilVehicle=id=>{const v=vehicle(id);if(!v)return;openModal('Configurar control de aceite · '+v.name,[
+ {name:'currentKm',label:'Kilometraje actual del odómetro',type:'number',min:0,value:v.currentKm,required:true},
+ {name:'oilLastKm',label:'Kilometraje del último cambio realizado',type:'number',min:0,value:activeOilCycle(v)?.startKm??v.oilLastKm??0,required:true},
+ {name:'oilLastDate',label:'Fecha del último cambio',type:'date',value:activeOilCycle(v)?.startDate||v.oilLastDate||''},
+ {name:'oilInterval',label:'Intervalo entre cambios (km)',type:'number',min:1,value:v.oilInterval||DB.settings?.oilIntervalKm||5000,required:true}
+ ],d=>api('/vehicles/'+id,{method:'PUT',body:JSON.stringify({...v,...d})}))};
+$('#oilSettingsForm')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const d=Object.fromEntries(new FormData(f).entries());const settings={earlyOilChangeRestartsCycle:!!f.elements.earlyOilChangeRestartsCycle?.checked,oilIntervalKm:Number(d.oilIntervalKm),greenMinKm:Number(d.greenMinKm),yellowMinKm:Number(d.yellowMinKm),orangeMinKm:Number(d.orangeMinKm)};if(!(settings.greenMinKm>settings.yellowMinKm&&settings.yellowMinKm>settings.orangeMinKm&&settings.orangeMinKm>=0)){toast('Los rangos deben cumplir: verde > amarillo > naranja ≥ 0');return}try{await api('/settings',{method:'PUT',body:JSON.stringify(settings)});f.dataset.loaded='';await refresh();toast('Configuración de aceite guardada')}catch(err){toast(err.message)}});
+$('#addWeekly').onclick=()=>openModal('Registrar revisión semanal',[
+ {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true},
+ {name:'date',label:'Fecha de revisión',type:'date',value:today(),required:true},
+ {name:'km',label:'Kilometraje actual',type:'number',min:0,required:true},
+ ...['tires','brakes','lights','fluids','cleaning','documents'].map((name,i)=>({name,label:['Neumáticos','Frenos','Luces','Niveles de aceite/agua','Limpieza general','Documentos'][i],type:'select',options:['Correcto','Deficiente','Pendiente'].map(x=>({value:x,label:x}))})),
+ {name:'notes',label:'Observaciones / trabajos pendientes',type:'textarea',full:true}
+],d=>api('/weekly-reviews',{method:'POST',body:JSON.stringify(d)}));
+window.deleteWeekly=async id=>{if(!confirm('¿Eliminar esta revisión semanal?'))return;await api('/weekly-reviews/'+id,{method:'DELETE'});await refresh();toast('Revisión eliminada')};
+window.deleteItem=async(type,id)=>{if(!confirm(type==='maintenances'?'¿Anular esta intervención? El registro se conservará en el historial.':'¿Eliminar este registro?'))return;await api('/'+type+'/'+id,{method:'DELETE'});await refresh();toast(type==='maintenances'?'Intervención anulada y conservada':'Registro eliminado')};
+window.deleteObservation=async id=>{if(!confirm('¿Eliminar esta observación?'))return;await api('/observations/'+id,{method:'DELETE'});await refresh();toast('Observación eliminada')};
+window.setObservation=async(id,status)=>{const o=DB.observations.find(x=>String(x.id)===String(id));const selected=o?.vehicleId;await api('/observations/'+id,{method:'PATCH',body:JSON.stringify({status})});await refresh();if(selected&&$('#observationVehicleDetail')&&!$('#observationVehicleDetail').hidden)openObservationVehicle(selected);toast(status==='Resuelto'?'Observación marcada como resuelta':'Estado actualizado')};
+function commonMaintenanceFields(m={}){return [
+ {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true,value:m.vehicleId},
+ {name:'type',label:'Tipo de servicio',type:'select',required:true,options:[...new Set(['Preventivo','Correctivo','Reparación','Neumáticos','Otro',...(m.type?[m.type]:[])])].map(x=>({value:x,label:x})),value:m.type},
+ {name:'date',label:'Fecha del servicio',type:'date',value:m.date||today(),required:true},
+{name:'driverName',label:'Nombre del chofer',value:m.driverName},{name:'provider',label:'Taller / proveedor',value:m.provider},{name:'technician',label:'Mecánico / técnico responsable',value:m.technician},{name:'laborCost',label:'Mano de obra (S/)',type:'number',min:0,step:'0.01',value:m.laborCost},{name:'partsCost',label:'Repuestos (S/)',type:'number',min:0,step:'0.01',value:m.partsCost},{name:'cost',label:'Costo total (S/)',type:'number',min:0,step:'0.01',value:m.totalCost??m.cost},{name:'parts',label:'Repuestos',value:m.parts},{name:'status',label:'Estado',type:'select',options:['Pendiente','En proceso','Realizado','Anulado'].map(x=>({value:x,label:x})),value:m.status||'Realizado'},{name:'description',label:'Detalle del trabajo / observaciones',type:'textarea',value:m.description,full:true}
+]}
+window.editMaintenance=id=>{const m=DB.maintenances.find(x=>String(x.id)===String(id));openModal('Editar mantenimiento',commonMaintenanceFields(m),d=>api('/maintenances/'+id,{method:'PUT',body:JSON.stringify(d)}))};
+window.editDocument=id=>{const d=DB.documents.find(x=>String(x.id)===String(id));if(d)openDocumentModal(d)};
+window.editObservation=id=>{const o=DB.observations.find(x=>String(x.id)===String(id));openModal('Editar observación',[
+ {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true,value:o.vehicleId},{name:'date',label:'Fecha',type:'date',value:o.date,required:true},
+ {name:'priority',label:'Prioridad',type:'select',options:['Baja','Media','Alta'].map(x=>({value:x,label:x})),value:o.priority},{name:'text',label:'Observación',type:'textarea',value:o.text,full:true,required:true}
+],data=>api('/observations/'+id,{method:'PUT',body:JSON.stringify({...data,status:o.status})}))};
+window.editWeekly=id=>{const r=DB.weeklyReviews.find(x=>String(x.id)===String(id));openModal('Editar revisión semanal',[
+ {name:'vehicleId',label:'Vehículo',type:'select',options:vehicleOptions(),required:true,value:r.vehicleId},{name:'date',label:'Fecha',type:'date',value:r.date,required:true},{name:'km',label:'Kilometraje',type:'number',min:0,value:r.km,required:true},
+ ...['tires','brakes','lights','fluids','cleaning','documents'].map((name,i)=>({name,label:['Neumáticos','Frenos','Luces','Niveles de aceite/agua','Limpieza general','Documentos'][i],type:'select',value:r[name],options:['Correcto','Deficiente','Pendiente'].map(x=>({value:x,label:x}))})),
+ {name:'notes',label:'Observaciones',type:'textarea',value:r.notes,full:true}
+],data=>api('/weekly-reviews/'+id,{method:'PUT',body:JSON.stringify(data)}))};
+function renderDashboardVehicleSearch(){
+ const input=$('#dashboardVehicleSearch'),box=$('#dashboardVehicleResults');if(!input||!box)return;
+ const q=input.value.trim().toLocaleLowerCase('es');
+ const matches=(DB.vehicles||[]).filter(v=>v.active!==false&&(!q||`${v.plate||''} ${v.name||''} ${v.brand||''} ${v.model||''}`.toLocaleLowerCase('es').includes(q)));
+ const count=$('#dashboardVehicleCount');if(count)count.textContent=`${matches.length} unidad(es)`;
+ box.innerHTML=matches.length?matches.map(v=>`<button type="button" class="dashboard-vehicle-card" data-vehicle-id="${esc(v.id)}"><span class="dashboard-vehicle-icon">▣</span><span class="dashboard-vehicle-info"><b>${esc(v.name||'Vehículo')}</b><small>${esc(v.plate||'Sin placa registrada')}</small></span><span class="dashboard-vehicle-open">Ver historial ↗</span></button>`).join(''):'<div class="dashboard-search-empty">No se encontraron vehículos con ese nombre o placa.</div>';
+ box.querySelectorAll('[data-vehicle-id]').forEach(btn=>btn.addEventListener('click',()=>{showPage('history');openHistoryVehicle(btn.dataset.vehicleId);}));
+}
+$('#dashboardVehicleSearch')?.addEventListener('input',renderDashboardVehicleSearch);
+document.addEventListener('click',e=>{if(!e.target.closest('.dashboard-search')){const box=$('#dashboardVehicleResults');if(box)box.hidden=true;}});
+
+async function refresh(){DB=await api('/data');DB.weeklyReviews=DB.weeklyReviews||[];DB.oilCycles=DB.oilCycles||[];DB.maintenanceAudit=DB.maintenanceAudit||[];render()}
+async function initializeApp(){
+ try{
+  await refresh();
+  console.log('Sistema iniciado correctamente');
+ }catch(error){
+  console.error('Error al cargar el sistema:',error);
+  toast(error.message);
+ }
+}
+
+initializeApp();
+
+setInterval(()=>{
+ if(!document.hidden){
+  refresh().catch(error=>console.error(error));
+ }
+},30000);
+// ==========================================
+// NOTIFICACIONES PUSH - MARTÍNEZ VEHICULAR
+// ==========================================
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding)
+    .replace(/-/g, '+')
+    .replace(/_/g, '/');
+
+  const rawData = atob(base64);
+  return Uint8Array.from(
+    [...rawData].map(char => char.charCodeAt(0))
+  );
+}
+
+async function activarNotificaciones() {
+  const button = document.getElementById('enableNotifications');
+  const originalText = button?.textContent || '🔔 Activar notificaciones';
+
+  try {
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Activando...';
+    }
+
+    if (!window.isSecureContext) {
+      throw new Error('Las notificaciones requieren una conexión segura HTTPS.');
+    }
+
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      throw new Error('Tu navegador no admite notificaciones push.');
+    }
+
+    if (!('Notification' in window)) {
+      throw new Error('Este navegador no admite notificaciones.');
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      throw new Error('Debes permitir las notificaciones en la configuración del navegador.');
+    }
+
+    // Obtener la clave pública antes de crear la suscripción.
+    const keyResponse = await fetch(`${API_BASE}/api/push/public-key`);
+    const keyData = await keyResponse.json();
+    if (!keyResponse.ok || !keyData.publicKey) {
+      throw new Error(keyData.error || 'No se pudo obtener la clave pública.');
+    }
+
+    // Registrar el Service Worker y esperar a que exista uno ACTIVO.
+    await navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
+    const registration = await navigator.serviceWorker.ready;
+
+    if (!registration || !registration.active) {
+      throw new Error('El servicio de notificaciones todavía no está activo. Actualiza la página e inténtalo nuevamente.');
+    }
+
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+      });
+    }
+
+    const response = await fetch(`${API_BASE}/api/push/subscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: subscription.toJSON(),
+        responsibleName: 'Administrador'
+      })
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || 'No se pudo registrar este dispositivo.');
+    }
+
+    if (button) button.textContent = '🔔 Notificaciones activadas';
+    alert(result.message || '¡Notificaciones activadas correctamente!');
+
+  } catch (error) {
+    console.error('Error al activar notificaciones:', error);
+    alert(error.message || 'Ocurrió un error al activar las notificaciones.');
+    if (button) button.textContent = originalText;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const button = document.getElementById('enableNotifications');
+
+  if (button) {
+    button.addEventListener('click', activarNotificaciones);
+  }
+});
+
+// Muestra la versión en la barra lateral y avisa si el servidor no está actualizado.
+document.addEventListener('DOMContentLoaded', async () => {
+  const el = document.getElementById('sideVersion');
+  if (!el) return;
+  const screen = '1.4.0';
+  el.textContent = `v${screen}`;
+  try {
+    const r = await fetch((window.API_BASE_URL || '').replace(/\/$/, '') + '/api/health');
+    const j = await r.json();
+    if (j.version !== screen) el.textContent = `v${screen} · ⚠ servidor ${j.version || 'anterior'}`;
+  } catch {
+    el.textContent = `v${screen} · ⚠ servidor sin respuesta`;
+  }
+});
+
+$('#expenseMonth')?.addEventListener('change',renderOperations);
+$('#operationsRefresh')?.addEventListener('click',()=>{renderOperations();toast('Vista operativa actualizada')});
