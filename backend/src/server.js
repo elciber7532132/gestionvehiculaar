@@ -575,7 +575,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'Martinez Gestion Vehicular', version: '1.6.0' });
+  res.json({ ok: true, service: 'Martinez Gestion Vehicular', version: '1.4.0' });
 });
 
 app.get('/api/push/public-key', (req, res) => {
@@ -1012,54 +1012,6 @@ app.delete('/api/documents/:id', async (req, res) => {
   }
 });
 
-// Formulario público para reportes de choferes. Solo expone datos básicos de unidades activas.
-const driverReportAttempts = new Map();
-app.get('/api/public/vehicles', async (req, res) => {
-  try {
-    const d = await readData();
-    res.setHeader('Cache-Control', 'no-store');
-    res.json((d.vehicles || []).filter(v => v.active !== false).map(v => ({ id: v.id, name: v.name, plate: v.plate || '' })));
-  } catch (error) {
-    res.status(500).json({ error: 'No se pudo cargar la lista de vehículos.' });
-  }
-});
-
-app.post('/api/public/driver-observations', async (req, res) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    const attempt = driverReportAttempts.get(ip) || { count: 0, resetAt: now + 60 * 60 * 1000 };
-    if (attempt.resetAt <= now) { attempt.count = 0; attempt.resetAt = now + 60 * 60 * 1000; }
-    if (attempt.count >= 12) return res.status(429).json({ error: 'Se alcanzó el límite temporal de reportes. Intenta más tarde.' });
-
-    const d = await readData();
-    const b = req.body || {};
-    const v = (d.vehicles || []).find(x => String(x.id) === String(b.vehicleId) && x.active !== false);
-    const driverName = clean(b.driverName).slice(0, 100);
-    const description = clean(b.text).slice(0, 1500);
-    const category = clean(b.category).slice(0, 60);
-    if (!v) return res.status(400).json({ error: 'Selecciona un vehículo activo válido.' });
-    if (driverName.length < 2) return res.status(400).json({ error: 'Escribe el nombre del chofer.' });
-    if (description.length < 8) return res.status(400).json({ error: 'Describe la observación con al menos 8 caracteres.' });
-    if (!['Mecánica', 'Neumáticos', 'Luces', 'Documentos', 'Limpieza', 'Otro'].includes(category)) return res.status(400).json({ error: 'Selecciona un tipo de observación válido.' });
-
-    const o = {
-      id: uid(), vehicleId: v.id, date: new Date().toISOString().slice(0, 10),
-      text: `[${category}] ${description}`, priority: 'Media', status: 'Pendiente',
-      createdAt: new Date().toISOString(), source: 'Chofer', driverName
-    };
-    d.observations = d.observations || [];
-    d.observations.unshift(o);
-    logActivity(d, 'REPORTE DE CHOFER', o.vehicleId, `${driverName}: ${o.text}`, 'Observación');
-    await writeData(d);
-    attempt.count += 1; driverReportAttempts.set(ip, attempt);
-    res.status(201).json({ ok: true, message: 'Tu observación fue enviada correctamente.' });
-  } catch (error) {
-    console.error('Error recibiendo reporte de chofer:', error);
-    res.status(500).json({ error: 'No se pudo enviar el reporte. Intenta nuevamente.' });
-  }
-});
-
 app.post('/api/observations', async (req, res) => {
   try {
     const d = await readData();
@@ -1073,7 +1025,6 @@ app.post('/api/observations', async (req, res) => {
       text: clean(b.text),
       priority: b.priority || 'Media',
       status: 'Pendiente',
-      source: 'Administrativo',
       createdAt: new Date().toISOString()
     };
 
