@@ -34,7 +34,8 @@ function recalcVehicle(rows, vehiculoId) {
     r.km_por_dia = prev && r.recorrido > 0 ? Number((r.recorrido / r.dias_desde_anterior).toFixed(2)) : null;
     r.consumo = r.recorrido > 0 && gal > 0 ? Number((r.recorrido / gal).toFixed(2)) : null;
     r.galones_por_km = r.recorrido > 0 && gal > 0 ? Number((gal / r.recorrido).toFixed(5)) : null;
-    r.costo_km = r.recorrido > 0 && price > 0 ? Number(((gal * price) / r.recorrido).toFixed(4)) : null;
+    const totalPagado = Number(r.importe ?? (gal * price));
+    r.costo_km = r.recorrido > 0 && totalPagado > 0 ? Number((totalPagado / r.recorrido).toFixed(4)) : null;
     r.estado = odometerIssue ? 'Revisar kilometraje' : (r.recorrido > 0 ? 'Calculado' : 'Sin recorrido');
     prev = r;
   }
@@ -122,7 +123,10 @@ function build(reqBody, rows, id) {
     throw Error(`El KM actual (${km}) no puede superar los ${nextKm} km del siguiente registro (${String(next.fecha).slice(0, 10)}). Revisa la fecha o el kilometraje de la boleta.`);
   }
 
-  const importe = Number((g * price).toFixed(2));
+  const importe_combustible = Number((g * price).toFixed(2));
+  const monto_adicional = Number(b.monto_adicional ?? 0);
+  if (!Number.isFinite(monto_adicional) || monto_adicional < 0) throw Error('El monto adicional no puede ser negativo.');
+  const importe = Number((importe_combustible + monto_adicional).toFixed(2));
   const old = currentId ? rows.find(x => Number(x.id) === currentId) || {} : {};
 
   return {
@@ -136,6 +140,8 @@ function build(reqBody, rows, id) {
     combustible: fuel,
     galones: g,
     precio_galon: price,
+    importe_combustible,
+    monto_adicional: Number(monto_adicional.toFixed(2)),
     importe,
     n_factura: b.n_factura || '',
     n_ticket: b.n_ticket || '',
